@@ -15,7 +15,7 @@ jobs:
     name: Test Latest Alpine x86 & Open Update PR
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install QEMU i386 & build tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 cpio gzip
 

@@ -1,0 +1,27 @@
+# Extracted firmware & large binary artifacts
+firmware/
+build/
+*.iso
+*.img
+*.bin
+*.cpio
+*.cpio.gz
+*.tar.gz
+*.tar.xz
+*.log
+*.o
+*.ko
+*.mod.c
+*.order
+*.symvers
+.tmp_versions/
+
+# Alpine downloads & staging
+alpine/dl/
+alpine/staging/
+
+# OS / editor noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

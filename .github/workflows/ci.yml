@@ -1,0 +1,72 @@
+name: CI — Build & QEMU Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint Python & Shell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+      - name: Python syntax check
+        run: python3 -m py_compile emu/*.py alpine/*.py kjump/*.py
+      - name: ShellCheck scripts
+        run: shellcheck -S warning kjump/kjump_boot.sh
+
+  build-kjump:
+    name: Build & Verify kjump.ko (2.6.28 ABI)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit compiler & module tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib binutils kmod
+      - name: Build kjump.ko (-Werror)
+        run: python3 kjump/build.py
+      - name: Verify stock 2.6.28 vermagic & struct module layout
+        run: |
+          set -euo pipefail
+          modinfo kjump/kjump.ko | grep -qx "vermagic:       2.6.28 preempt mod_unload PENTIUM4 "
+          readelf -SW kjump/kjump.ko | grep -q "\.gnu\.linkonce\.this_module.* 000200 "
+          readelf -r kjump/kjump.ko | grep -q "^000000b4 .* init_module"
+          readelf -r kjump/kjump.ko | grep -q "^00000110 .* cleanup_module"
+          echo "kjump.ko 2.6.28 ABI verification: PASS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kjump-ko
+          path: |
+            kjump/kjump.ko
+            kjump/kjump_boot.sh
+
+  alpine-qemu-test:
+    name: Build Diskless Alpine x86 & Boot in QEMU
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU i386 & build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 cpio gzip
+      - name: Build diskless Alpine x86 kernel + initramfs
+        run: python3 alpine/build_diskless.py
+      - name: Boot diskless Alpine x86 in QEMU & verify DHCP + ready banner
+        run: |
+          python3 emu/run_qemu.py \
+            --mode alpine \
+            --timeout 45 \
+            --log alpine-qemu-ci.log \
+            --expect "ALPINE_DISKLESS_READY"
+          grep -q "inet 10.0.2.15" alpine-qemu-ci.log
+          echo "QEMU diskless Alpine x86 DHCP + boot verification: PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpine-qemu-log
+          path: alpine-qemu-ci.log

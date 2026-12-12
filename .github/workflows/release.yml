@@ -1,0 +1,61 @@
+name: Release — Diskless Alpine & kjump Bundle
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Verify in QEMU & Publish Release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build & QEMU dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib binutils kmod qemu-system-x86 cpio gzip
+
+      - name: Build kjump.ko
+        run: python3 kjump/build.py
+
+      - name: Build diskless Alpine x86 payload
+        run: python3 alpine/build_diskless.py
+
+      - name: Verify diskless Alpine x86 in QEMU
+        run: |
+          python3 emu/run_qemu.py \
+            --mode alpine \
+            --timeout 45 \
+            --log release-qemu.log \
+            --expect "ALPINE_DISKLESS_READY"
+          grep -q "inet 10.0.2.15" release-qemu.log
+
+      - name: Prepare release artifacts & SHA256SUMS
+        run: |
+          mkdir -p dist
+          cp kjump/kjump.ko dist/
+          cp kjump/kjump_boot.sh dist/
+          cp alpine/staging/vmlinuz-lts dist/
+          cp alpine/staging/initramfs-alpine.cpio.gz dist/
+          cp alpine/staging/config-lts dist/
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release create "$TAG" dist/* \
+            --title "Boxee Box DSM-380 Diskless Alpine ($TAG)" \
+            --notes "Pre-built diskless Alpine Linux x86 kernel + initramfs and stock 2.6.28 warm-jump module (\`kjump.ko\`), verified in QEMU i386." \
+            --generate-notes

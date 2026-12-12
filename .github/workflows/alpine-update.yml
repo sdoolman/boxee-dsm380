@@ -1,0 +1,81 @@
+name: Weekly Alpine x86 Maintenance
+
+on:
+  schedule:
+    # Every Monday at 04:00 UTC
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-and-test-alpine:
+    name: Test Latest Alpine x86 & Open Update PR
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU i386 & build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 cpio gzip
+
+      - name: Resolve latest stable Alpine x86 release
+        id: latest
+        run: |
+          python3 - << 'PYEOF' >> "$GITHUB_OUTPUT"
+          import re, urllib.request
+          url = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86/latest-releases.yaml"
+          text = urllib.request.urlopen(url, timeout=30).read().decode()
+          for block in text.split("\n-\n"):
+              if "flavor: alpine-minirootfs" in block:
+                  b = re.search(r"branch:\s*(\S+)", block).group(1)
+                  v = re.search(r"version:\s*(\S+)", block).group(1)
+                  print(f"branch={b}")
+                  print(f"version={v}")
+                  break
+          PYEOF
+
+      - name: Check pinned version in alpine/build_diskless.py
+        id: current
+        run: |
+          cur_b=$(grep -E '^ALPINE_BRANCH = ' alpine/build_diskless.py | cut -d'"' -f2)
+          cur_v=$(grep -E '^ALPINE_VERSION = ' alpine/build_diskless.py | cut -d'"' -f2)
+          echo "branch=$cur_b" >> "$GITHUB_OUTPUT"
+          echo "version=$cur_v" >> "$GITHUB_OUTPUT"
+          echo "Pinned: $cur_b ($cur_v) | Latest: ${{ steps.latest.outputs.branch }} (${{ steps.latest.outputs.version }})"
+
+      - name: Build & QEMU-verify latest Alpine x86 diskless image
+        run: |
+          python3 alpine/build_diskless.py --latest
+          python3 emu/run_qemu.py \
+            --mode alpine \
+            --timeout 45 \
+            --log weekly-alpine.log \
+            --expect "ALPINE_DISKLESS_READY"
+          grep -q "inet 10.0.2.15" weekly-alpine.log
+
+      - name: Bump pinned Alpine version and open PR if newer
+        if: steps.latest.outputs.version != steps.current.outputs.version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NEW_B="${{ steps.latest.outputs.branch }}"
+          NEW_V="${{ steps.latest.outputs.version }}"
+          sed -i "s/^ALPINE_BRANCH = .*/ALPINE_BRANCH = \"$NEW_B\"/" alpine/build_diskless.py
+          sed -i "s/^ALPINE_VERSION = .*/ALPINE_VERSION = \"$NEW_V\"/" alpine/build_diskless.py
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="chore/alpine-$NEW_V"
+          git checkout -B "$BRANCH"
+          git add alpine/build_diskless.py
+          git commit -m "chore(alpine): bump pinned x86 release to $NEW_V ($NEW_B)"
+          git push --force origin "$BRANCH"
+
+          if ! gh pr list --head "$BRANCH" --state open --json number --jq 'length' | grep -q '^1$'; then
+            gh pr create \
+              --title "chore(alpine): bump Alpine Linux x86 to $NEW_V" \
+              --body "Automated weekly maintenance check verified **Alpine Linux $NEW_V ($NEW_B) x86** diskless build + QEMU i386 boot + DHCP lease." \
+              --base main \
+              --head "$BRANCH"
+          fi

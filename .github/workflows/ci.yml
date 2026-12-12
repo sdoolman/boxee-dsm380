@@ -21,7 +21,7 @@ jobs:
       - name: Python syntax check
         run: python3 -m py_compile emu/*.py alpine/*.py kjump/*.py
       - name: ShellCheck scripts
-        run: shellcheck -S warning kjump/kjump_boot.sh
+        run: shellcheck -S warning kjump/kjump_boot.sh installer/install.sh installer/autoboot.sh
 
   build-kjump:
     name: Build & Verify kjump.ko (2.6.28 ABI)
@@ -56,15 +56,16 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 cpio gzip
       - name: Build diskless Alpine x86 kernel + initramfs
         run: python3 alpine/build_diskless.py
-      - name: Boot diskless Alpine x86 in QEMU & verify DHCP + ready banner
+      - name: Boot diskless Alpine x86 in QEMU & verify DHCP + Dropbear SSH
         run: |
           python3 emu/run_qemu.py \
             --mode alpine \
             --timeout 45 \
+            --verify-ssh \
             --log alpine-qemu-ci.log \
             --expect "ALPINE_DISKLESS_READY"
           grep -q "inet 10.0.2.15" alpine-qemu-ci.log
-          echo "QEMU diskless Alpine x86 DHCP + boot verification: PASS"
+          echo "QEMU diskless Alpine x86 DHCP + Dropbear SSH verification: PASS"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

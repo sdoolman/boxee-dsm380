@@ -315,6 +315,34 @@ __asm__(
 "    movw %ax, %gs\n"
 "    movw %ax, %ss\n"
 "    cld\n"
+/* Quiesce Local APIC to BIOS-reset state (prevents stale timer/ISR vector races) */
+"    movl $0x1b, %ecx\n"
+"    rdmsr\n"
+"    testl $0x800, %eax\n"
+"    jz 55f\n"
+"    andl $0xfffff000, %eax\n"
+"    movl $0x00010000, 0x320(%eax)\n" /* Mask LVT Timer */
+"    movl $0x00000000, 0x380(%eax)\n" /* Stop Timer Initial Count */
+"    movl $0x00010000, 0x350(%eax)\n" /* Mask LVT LINT0 */
+"    movl $0x00010000, 0x360(%eax)\n" /* Mask LVT LINT1 */
+"    movl $0x00010000, 0x370(%eax)\n" /* Mask LVT Error */
+"    movl $0x00000000, 0x0b0(%eax)\n" /* Drain EOI */
+"    movl $0x00000000, 0x0b0(%eax)\n" /* Drain EOI */
+"    movl 0x0f0(%eax), %edx\n"
+"    andl $~0x100, %edx\n"           /* Soft-disable LAPIC in SVR */
+"    movl %edx, 0x0f0(%eax)\n"
+"55:\n"
+/* Drain any pending 8259 PIC ISR and re-arm 8254 PIT ch0 (periodic ~1kHz)
+ * so the new kernel's setup_IO_APIC check_timer() always sees IRQ0 ticks. */
+"    movb $0x20, %al\n"
+"    outb %al, $0xa0\n"
+"    outb %al, $0x20\n"
+"    movb $0x34, %al\n"              /* PIT ch0, lo/hi, Mode 2 periodic */
+"    outb %al, $0x43\n"
+"    movb $0xa9, %al\n"              /* divisor 1193 (0x04a9) ~ 1000 Hz */
+"    outb %al, $0x40\n"
+"    movb $0x04, %al\n"
+"    outb %al, $0x40\n"
 /* Copy kernel payload pages -> k_dst */
 "    movl 0x10(%ebx), %edx\n"   /* edx = &k_pages[0] */
 "    movl 0x14(%ebx), %ebp\n"   /* ebp = k_count */
@@ -466,7 +494,7 @@ int init_module(void)
     free_rejects();
 
     /* Read cmdline */
-    k_memcpy(st->cmdline, "console=ttyS0,115200 rdinit=/init", 34);
+    k_memcpy(st->cmdline, "console=ttyS0,115200 rdinit=/init no_timer_check", 49);
     void *cf = filp_open("/tmp/kjump/cmdline", 0, 0);
     if (!IS_ERR_PTR(cf)) {
         int crd = kernel_read(cf, 0, st->cmdline, sizeof(st->cmdline) - 1);

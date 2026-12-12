@@ -51,16 +51,16 @@ def download(url: str, dst: Path) -> Path:
     return dst
 
 
-def find_linux_lts_version(branch: str) -> str:
+def find_apk_version(branch: str, pkg_name: str) -> str:
     idx_url = f"{MIRROR}/{branch}/main/x86/APKINDEX.tar.gz"
     idx_path = download(idx_url, DL_DIR / f"APKINDEX-{branch}-main-x86.tar.gz")
     with tarfile.open(idx_path, "r:gz") as tf:
         data = tf.extractfile("APKINDEX").read().decode("utf-8", errors="replace")
     for block in data.split("\n\n"):
         lines = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
-        if lines.get("P") == "linux-lts":
+        if lines.get("P") == pkg_name:
             return lines["V"]
-    raise RuntimeError(f"linux-lts package not found in {branch}/main/x86 APKINDEX")
+    raise RuntimeError(f"{pkg_name} package not found in {branch}/main/x86 APKINDEX")
 
 
 def win_to_wsl(p: Path) -> str:
@@ -106,10 +106,17 @@ def main() -> int:
     minirootfs_url = f"{MIRROR}/{args.branch}/releases/x86/{minirootfs_name}"
     minirootfs_path = download(minirootfs_url, DL_DIR / minirootfs_name)
 
-    lts_ver = find_linux_lts_version(args.branch)
+    lts_ver = find_apk_version(args.branch, "linux-lts")
     lts_apk_name = f"linux-lts-{lts_ver}.apk"
     lts_url = f"{MIRROR}/{args.branch}/main/x86/{lts_apk_name}"
     lts_apk_path = download(lts_url, DL_DIR / lts_apk_name)
+
+    extra_apks = []
+    for pkg in ("dropbear", "utmps-libs", "skalibs-libs"):
+        ver = find_apk_version(args.branch, pkg)
+        apk_name = f"{pkg}-{ver}.apk"
+        apk_url = f"{MIRROR}/{args.branch}/main/x86/{apk_name}"
+        extra_apks.append(download(apk_url, DL_DIR / apk_name))
 
     # Assemble rootfs + selective kernel modules + diskless /init inside WSL
     # (native Linux filesystem preserves symlinks, permissions, and runs depmod/cpio cleanly)
@@ -121,6 +128,24 @@ mkdir -p "$WORK/rootfs" "$WORK/lts"
 
 echo "[alpine] Extracting minirootfs..."
 tar -xzf {win_to_wsl(minirootfs_path)!r} -C "$WORK/rootfs"
+
+echo "[alpine] Extracting dropbear SSH + runtime libs APKs..."
+mkdir -p "$WORK/extra"
+for apk in {" ".join(repr(win_to_wsl(p)) for p in extra_apks)}; do
+    gzip -dc "$apk" 2>/dev/null | tar -x -i -C "$WORK/extra" 2>/dev/null || true
+done
+for d in usr lib etc; do
+    if [ -d "$WORK/extra/$d" ]; then
+        cp -a "$WORK/extra/$d" "$WORK/rootfs/"
+    fi
+done
+mkdir -p "$WORK/rootfs/etc/dropbear" "$WORK/rootfs/var/log"
+touch "$WORK/rootfs/var/log/lastlog"
+
+# Set default root password ("boxee") for plain SSH password login
+ROOT_HASH=$(openssl passwd -6 "boxee")
+sed -i "s|^root:[^:]*:|root:${{ROOT_HASH}}:|" "$WORK/rootfs/etc/shadow"
+echo "[alpine] Configured Dropbear SSH (default login: root / boxee)"
 
 echo "[alpine] Extracting linux-lts APK..."
 # Alpine APK is concatenated gzip streams (sig + control + data); gzip -dc | tar -i unpacks all
@@ -308,6 +333,13 @@ for dev in /dev/sd[a-z][0-9] /dev/mmcblk0p[0-9]; do
         umount /mnt
     fi
 done
+
+# Start Dropbear SSH server (-R auto-generates host keys in <0.2s on x86 Atom)
+if [ -x /usr/sbin/dropbear ]; then
+    mkdir -p /etc/dropbear
+    /usr/sbin/dropbear -R -p 22
+    echo "[alpine] Dropbear SSH listening on port 22 (default: root / boxee)"
+fi
 
 echo "ALPINE_DISKLESS_READY"
 while true; do

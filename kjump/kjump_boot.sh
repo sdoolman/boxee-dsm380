@@ -29,7 +29,7 @@ awk '
 ' /proc/iomem > "$KJ/e820"
 
 if [ ! -f "$KJ/cmdline" ]; then
-    echo "console=ttyS0,115200 rdinit=/init" > "$KJ/cmdline"
+    echo "console=ttyS0,115200 rdinit=/init no_timer_check" > "$KJ/cmdline"
 fi
 
 echo "[kjump_boot] Staged e820 entries:"

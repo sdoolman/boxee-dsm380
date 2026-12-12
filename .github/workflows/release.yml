@@ -30,11 +30,12 @@ jobs:
       - name: Build diskless Alpine x86 payload
         run: python3 alpine/build_diskless.py
 
-      - name: Verify diskless Alpine x86 in QEMU
+      - name: Verify diskless Alpine x86 + Dropbear SSH in QEMU
         run: |
           python3 emu/run_qemu.py \
             --mode alpine \
             --timeout 45 \
+            --verify-ssh \
             --log release-qemu.log \
             --expect "ALPINE_DISKLESS_READY"
           grep -q "inet 10.0.2.15" release-qemu.log
@@ -44,6 +45,8 @@ jobs:
           mkdir -p dist
           cp kjump/kjump.ko dist/
           cp kjump/kjump_boot.sh dist/
+          cp installer/install.sh dist/
+          cp installer/autoboot.sh dist/
           cp alpine/staging/vmlinuz-lts dist/
           cp alpine/staging/initramfs-alpine.cpio.gz dist/
           cp alpine/staging/config-lts dist/

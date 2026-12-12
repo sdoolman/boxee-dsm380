@@ -180,6 +180,23 @@ def run_automated(args: argparse.Namespace) -> int:
 
             if args.expect and args.expect in buf:
                 passed = True
+                if args.verify_ssh:
+                    ssh_ok = False
+                    for _ in range(25):
+                        try:
+                            with socket.create_connection(("127.0.0.1", 2222), timeout=1.0) as ss:
+                                ss.settimeout(2.0)
+                                banner = ss.recv(256).decode("utf-8", errors="replace").strip()
+                                if banner.startswith("SSH-2.0-dropbear"):
+                                    print(f"\n[emu] SSH BANNER VERIFIED (127.0.0.1:2222): {banner}")
+                                    ssh_ok = True
+                                    break
+                        except OSError:
+                            pass
+                        time.sleep(0.2)
+                    if not ssh_ok:
+                        print("\n[emu] ERROR: Dropbear SSH banner check on 127.0.0.1:2222 FAILED", file=sys.stderr)
+                        passed = False
                 break
     finally:
         try:
@@ -216,6 +233,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=25, help="Timeout in seconds for automated mode")
     parser.add_argument("--serve-dir", help="Expose directory over HTTP to guest at 10.0.2.2:{HTTP_PORT}")
     parser.add_argument("--http-port", type=int, default=0, help="HTTP port (0 = ephemeral)")
+    parser.add_argument("--verify-ssh", action="store_true", help="Verify live Dropbear SSH banner on 127.0.0.1:2222 after expect passes")
     parser.add_argument("--log", help="Write full serial transcript to file")
     args = parser.parse_args()
 

@@ -38,6 +38,16 @@ emit_zeros() {
     done
 }
 
+# Linux 6.x x86 requires usable low RAM (< 1 MiB) for realmode trampoline;
+# Boxee CE4100 /proc/iomem omits 0x00000000-0x0001ffff (below first reserved 0x20000).
+if ! grep -q '^00000000 .* 1$' "$KJ/e820"; then
+    {
+        echo "00000000 0001ffff 1"
+        cat "$KJ/e820"
+    } > "$KJ/e820.tmp"
+    mv -f "$KJ/e820.tmp" "$KJ/e820"
+fi
+
 # Pure-POSIX newc cpio emitter (works on BusyBox 1.10.2 with no cpio -o and no /dev/zero)
 emit_cpio_file() {
     FNAME="$1"
@@ -115,7 +125,7 @@ if [ ! -f "$KJ/subarch" ]; then
 fi
 
 if [ ! -f "$KJ/cmdline" ]; then
-    echo "console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=p,t,k" > "$KJ/cmdline"
+    echo "console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=k" > "$KJ/cmdline"
 fi
 
 echo "[kjump_boot] Staged e820 entries:"

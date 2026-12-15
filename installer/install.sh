@@ -58,9 +58,9 @@ fetch_bundle() {
 case "$MODE" in
     test)
         [ -n "$BASE_URL" ] || usage
-        echo "[install] === TEST MODE (non-persistent; auto-reboots to stock if network fails) ==="
+        echo "[install] === TEST MODE (non-persistent; ramoops @ 0x27e00000 + auto-reboot) ==="
         fetch_bundle "$KJ"
-        echo "console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=p,t,k boxee_test=1" > "$KJ/cmdline"
+        echo 'console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=k boxee_test=1 memmap=2M$0x27e00000 ramoops.mem_address=0x27e00000 ramoops.mem_size=0x200000 ramoops.console_size=0x100000 ramoops.record_size=0x40000' > "$KJ/cmdline"
         exec sh "$KJ/kjump_boot.sh"
         ;;
 

@@ -125,7 +125,7 @@ if [ ! -f "$KJ/subarch" ]; then
 fi
 
 if [ ! -f "$KJ/cmdline" ]; then
-    echo "console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=k" > "$KJ/cmdline"
+    echo "console=ttyS0,115200 rdinit=/init no_timer_check nokaslr panic=5 reboot=k" > "$KJ/cmdline"
 fi
 
 echo "[kjump_boot] Staged e820 entries:"

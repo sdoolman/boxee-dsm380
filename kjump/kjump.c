@@ -37,15 +37,15 @@ extern void free_pages(unsigned long addr, unsigned int order);
 #define GFP_KERNEL    0xD0U
 #define IS_ERR_PTR(p) ((unsigned long)(p) >= (unsigned long)-4095L)
 
-/* Target physical addresses (16 MiB aligned; clear of CE4100 0x01503000 LAPIC) */
+/* Target physical addresses (16 MiB aligned; clear of lowmem/APIC) */
 #define KERNEL_DST_PHYS  0x02000000U  /* 32 MiB */
-#define KERNEL_RES_END   0x03800000U  /* 56 MiB (covers init_size ~20 MiB + margin) */
-#define INITRD_DST_PHYS  0x05000000U  /* 80 MiB */
-#define INITRD_RES_END   0x07000000U  /* 112 MiB (up to 32 MiB initrd) */
+#define KERNEL_RES_END   0x03000000U  /* 48 MiB (16 MiB reserved for kernel payload) */
+#define INITRD_DST_PHYS  0x04000000U  /* 64 MiB */
+#define INITRD_RES_END   0x05000000U  /* 80 MiB (16 MiB reserved for initrd) */
 
 #define MAX_K_PAGES      4096         /* up to 16 MiB compressed kernel */
-#define MAX_I_PAGES      8192         /* up to 32 MiB initrd */
-#define MAX_REJECT_PAGES 4096
+#define MAX_I_PAGES      4096         /* up to 16 MiB initrd */
+#define MAX_REJECT_PAGES 16384        /* covers up to 64 MiB of excluded pages without recycling */
 #define MAX_E820         32
 
 /* Minimal helpers (freestanding, no libc) */

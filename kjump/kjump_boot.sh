@@ -120,13 +120,27 @@ fi
 
 echo "[kjump_boot] Staged e820 entries:"
 cat "$KJ/e820"
-echo "[kjump_boot] cmdline: $(cat "$KJ/cmdline")"
+echo "[kjump_boot] subarch=$(cat "$KJ/subarch") cmdline=$(cat "$KJ/cmdline")"
 
-# Quiesce network interfaces before warm-jump (keep USB 5V power untouched so BCM4319 keeps SRAM firmware)
-ifconfig eth0 down 2>/dev/null || true
-ifconfig eth1 down 2>/dev/null || true
+# Free ~300 MB of contiguous RAM on physical Boxee Box before allocating kjump pages
+killall -9 Boxee BoxeeLauncher 2>/dev/null || true
 sync
+echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
 
 echo "8 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
 echo "[kjump_boot] Loading kjump.ko..."
-insmod "$KJ/kjump.ko" || dmesg | tail -n 20
+
+# Quiesce wired eth0 only; leave eth1 up until jump so any insmod error stays visible over telnet
+ifconfig eth0 down 2>/dev/null || true
+if ! insmod "$KJ/kjump.ko"; then
+    echo "[kjump_boot] ERROR: insmod kjump.ko failed!"
+    dmesg | tail -n 30
+    for m in /tmp/media/* /media/*; do
+        if [ -d "$m" ]; then
+            dmesg | tail -n 50 > "$m/kjump_fail.log" 2>/dev/null || true
+        fi
+    done
+    ifconfig eth0 up 2>/dev/null || true
+    ifconfig eth1 up 2>/dev/null || true
+    exit 1
+fi

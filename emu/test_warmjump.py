@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """
-End-to-end QEMU verification of the complete Boxee Box DSM-380 flow:
+Comprehensive end-to-end QEMU verification of Boxee Box DSM-380:
   1. Boots stock Boxee Box Linux 2.6.28 (kernel.1 + dlink_boxee_runtime.img)
-  2. Runs standalone `install.sh install http://10.0.2.2:{HTTP_PORT}` (which stages
-     vmlinuz-lts, initramfs-alpine.cpio.gz, kjump.ko, kjump_boot.sh, autoboot.sh
-     into /data/alpine/, writes the standalone /data/etc/hostname hook, and runs autoboot.sh)
-  3. Warm-jumps in RAM from stock 2.6.28 -> Linux 7.3.8-0-lts (Alpine 3.25 diskless)
-  4. Verifies DHCP lease (10.0.2.15), ALPINE_DISKLESS_READY, and live Dropbear SSH
-     banner on 127.0.0.1:2222 (forwarded to guest port 22).
+  2. Stages a mock /data/etc/boxeehal.conf with Wi-Fi SSID/PSK
+  3. Runs standalone `install.sh install http://10.0.2.2:{HTTP_PORT}`
+  4. Warm-jumps in RAM via kjump.ko (0x02000000 / 0x05000000) into diskless Alpine 3.25
+  5. Inside Alpine (post-jump), verifies:
+     - Concatenated-cpio Wi-Fi config (/etc/wpa_supplicant/boxee.conf) arrived intact
+     - wpa_supplicant runs cleanly (all shared libs present)
+     - brcmfmac, overlay, veth, bridge kernel modules loaded
+     - cgroups v2 mounted + Linux container namespaces (unshare) work
+     - PCI runtime PM (power/control = auto) enabled
+     - DHCP lease (10.0.2.15) + live Dropbear SSH banner on 127.0.0.1:2222
 """
 
 import shutil
@@ -30,21 +34,39 @@ def main() -> int:
     ):
         shutil.copy2(src, STAGING / src.name)
 
+    post_check = (
+        "set -e; "
+        "grep -q 'ssid=\"TestBoxeeWiFi\"' /etc/wpa_supplicant/boxee.conf; "
+        "grep -q 'psk=\"SuperSecret123\"' /etc/wpa_supplicant/boxee.conf; "
+        "wpa_supplicant -v >/dev/null; "
+        "wpa_supplicant -v | head -n 1; "
+        "lsmod | grep -q brcmfmac; "
+        "lsmod | grep -q overlay; "
+        "lsmod | grep -q veth; "
+        "lsmod | grep -q bridge; "
+        "mount | grep -q cgroup2; "
+        "grep -q auto /sys/bus/pci/devices/*/power/control; "
+        "unshare -p -f -m --mount-proc true; "
+        "echo ALL_CHECKS_''PASSED"
+    )
+
     cmd = [
         sys.executable,
         str(PROJ_DIR / "emu" / "run_qemu.py"),
         "--mode", "stock",
         "--serve-dir", str(STAGING),
-        "--timeout", "40",
+        "--timeout", "45",
         "--verify-ssh",
         "--log", str(PROJ_DIR / "emu" / "warmjump_test.log"),
         "--cmd", (
             "ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up; "
             "route add default gw 10.0.2.2; "
+            "echo 'network.config={\"ssid\":\"TestBoxeeWiFi\",\"key\":\"SuperSecret123\",\"netType\":\"wireless\"}' > /data/etc/boxeehal.conf; "
             "wget -q -O /tmp/install.sh http://10.0.2.2:{HTTP_PORT}/install.sh && "
             "sh /tmp/install.sh install http://10.0.2.2:{HTTP_PORT}"
         ),
-        "--expect", "ALPINE_DISKLESS_READY",
+        "--post-cmd", post_check,
+        "--expect", "ALL_CHECKS_PASSED",
     ]
     return subprocess.call(cmd)
 

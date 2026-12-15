@@ -37,11 +37,11 @@ extern void free_pages(unsigned long addr, unsigned int order);
 #define GFP_KERNEL    0xD0U
 #define IS_ERR_PTR(p) ((unsigned long)(p) >= (unsigned long)-4095L)
 
-/* Target physical addresses (must match relocatable bzImage alignment 16 MiB) */
-#define KERNEL_DST_PHYS  0x01000000U  /* 16 MiB (Alpine vmlinuz-lts pref_address) */
-#define KERNEL_RES_END   0x02800000U  /* 40 MiB (covers init_size ~20 MiB + margin) */
-#define INITRD_DST_PHYS  0x04000000U  /* 64 MiB */
-#define INITRD_RES_END   0x06000000U  /* 96 MiB (up to 32 MiB initrd) */
+/* Target physical addresses (16 MiB aligned; clear of CE4100 0x01503000 LAPIC) */
+#define KERNEL_DST_PHYS  0x02000000U  /* 32 MiB */
+#define KERNEL_RES_END   0x03800000U  /* 56 MiB (covers init_size ~20 MiB + margin) */
+#define INITRD_DST_PHYS  0x05000000U  /* 80 MiB */
+#define INITRD_RES_END   0x07000000U  /* 112 MiB (up to 32 MiB initrd) */
 
 #define MAX_K_PAGES      4096         /* up to 16 MiB compressed kernel */
 #define MAX_I_PAGES      8192         /* up to 32 MiB initrd */

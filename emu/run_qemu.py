@@ -149,9 +149,11 @@ def run_automated(args: argparse.Namespace) -> int:
     start = time.time()
     sent_enter = False
     sent_cmds = False
+    sent_post = False
     passed = False
 
     commands = [c.replace("{HTTP_PORT}", str(http_port)) for c in (args.cmd or [])]
+    post_commands = list(args.post_cmd or [])
 
     try:
         while time.time() - start < args.timeout:
@@ -177,6 +179,13 @@ def run_automated(args: argparse.Namespace) -> int:
                         sock.sendall((c + "\n").encode("utf-8"))
                         time.sleep(0.3)
                     sent_cmds = True
+
+            if post_commands and not sent_post and "ALPINE_DISKLESS_READY" in buf:
+                time.sleep(0.5)
+                for c in post_commands:
+                    sock.sendall((c + "\n").encode("utf-8"))
+                    time.sleep(0.3)
+                sent_post = True
 
             if args.expect and args.expect in buf:
                 passed = True
@@ -228,7 +237,8 @@ def main() -> int:
     parser.add_argument("--kernel", help="Override kernel path (alpine mode)")
     parser.add_argument("--initrd", help="Override initrd path (alpine mode)")
     parser.add_argument("--append", help="Override kernel cmdline (alpine mode)")
-    parser.add_argument("--cmd", action="append", help="Command(s) to send after shell prompt")
+    parser.add_argument("--cmd", action="append", help="Command(s) to send after initial shell prompt")
+    parser.add_argument("--post-cmd", action="append", help="Command(s) to send after ALPINE_DISKLESS_READY")
     parser.add_argument("--expect", help="String to expect in serial output for PASS/FAIL")
     parser.add_argument("--timeout", type=int, default=25, help="Timeout in seconds for automated mode")
     parser.add_argument("--serve-dir", help="Expose directory over HTTP to guest at 10.0.2.2:{HTTP_PORT}")

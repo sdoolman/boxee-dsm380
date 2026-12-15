@@ -51,16 +51,54 @@ def download(url: str, dst: Path) -> Path:
     return dst
 
 
-def find_apk_version(branch: str, pkg_name: str) -> str:
+def load_apkindex(branch: str) -> dict[str, dict]:
     idx_url = f"{MIRROR}/{branch}/main/x86/APKINDEX.tar.gz"
     idx_path = download(idx_url, DL_DIR / f"APKINDEX-{branch}-main-x86.tar.gz")
     with tarfile.open(idx_path, "r:gz") as tf:
         data = tf.extractfile("APKINDEX").read().decode("utf-8", errors="replace")
+    by_name: dict[str, dict] = {}
+    provides: dict[str, str] = {}
     for block in data.split("\n\n"):
-        lines = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
-        if lines.get("P") == pkg_name:
-            return lines["V"]
-    raise RuntimeError(f"{pkg_name} package not found in {branch}/main/x86 APKINDEX")
+        d = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
+        name = d.get("P")
+        if not name:
+            continue
+        by_name[name] = d
+        provides[name] = name
+        for prov in d.get("p", "").split():
+            key = re.split(r"[=<>~]", prov, maxsplit=1)[0]
+            provides.setdefault(key, name)
+    return {"by_name": by_name, "provides": provides}
+
+
+def resolve_apks(index: dict, roots: list[str]) -> list[tuple[str, str]]:
+    """Resolve package names + transitive shared-lib dependencies from APKINDEX."""
+    by_name = index["by_name"]
+    provides = index["provides"]
+    # Already present in alpine-minirootfs
+    skip = {"musl", "busybox", "busybox-binsh", "alpine-baselayout", "alpine-baselayout-data", "libcrypto3", "libssl3", "zlib", "apk-tools", "ca-certificates-bundle"}
+    seen: set[str] = set()
+    queue = list(roots)
+    result: list[tuple[str, str]] = []
+    while queue:
+        pkg = queue.pop(0)
+        if pkg in seen or pkg in skip:
+            continue
+        seen.add(pkg)
+        info = by_name.get(pkg)
+        if not info:
+            raise RuntimeError(f"Package {pkg} not found in APKINDEX")
+        result.append((pkg, info["V"]))
+        for dep in info.get("D", "").split():
+            if dep.startswith("!"):
+                continue
+            key = re.split(r"[=<>~]", dep, maxsplit=1)[0]
+            # Follow shared library deps (so:*) and explicit package deps
+            target = provides.get(key)
+            if target and target not in seen and target not in skip:
+                if key.startswith("so:") or target in ("libnl3", "dbus-libs", "pcsc-lite-libs", "utmps-libs", "skalibs-libs"):
+                    queue.append(target)
+    return result
 
 
 def win_to_wsl(p: Path) -> str:
@@ -106,14 +144,16 @@ def main() -> int:
     minirootfs_url = f"{MIRROR}/{args.branch}/releases/x86/{minirootfs_name}"
     minirootfs_path = download(minirootfs_url, DL_DIR / minirootfs_name)
 
-    lts_ver = find_apk_version(args.branch, "linux-lts")
+    apk_index = load_apkindex(args.branch)
+    lts_ver = apk_index["by_name"]["linux-lts"]["V"]
     lts_apk_name = f"linux-lts-{lts_ver}.apk"
     lts_url = f"{MIRROR}/{args.branch}/main/x86/{lts_apk_name}"
     lts_apk_path = download(lts_url, DL_DIR / lts_apk_name)
 
+    extra_pkgs = resolve_apks(apk_index, ["dropbear", "wpa_supplicant", "wireless-regdb"])
+    print(f"[alpine] Resolved userland APKs: {', '.join(f'{p}-{v}' for p, v in extra_pkgs)}")
     extra_apks = []
-    for pkg in ("dropbear", "utmps-libs", "skalibs-libs"):
-        ver = find_apk_version(args.branch, pkg)
+    for pkg, ver in extra_pkgs:
         apk_name = f"{pkg}-{ver}.apk"
         apk_url = f"{MIRROR}/{args.branch}/main/x86/{apk_name}"
         extra_apks.append(download(apk_url, DL_DIR / apk_name))
@@ -134,7 +174,7 @@ mkdir -p "$WORK/extra"
 for apk in {" ".join(repr(win_to_wsl(p)) for p in extra_apks)}; do
     gzip -dc "$apk" 2>/dev/null | tar -x -i -C "$WORK/extra" 2>/dev/null || true
 done
-for d in usr lib etc; do
+for d in bin sbin usr lib etc; do
     if [ -d "$WORK/extra/$d" ]; then
         cp -a "$WORK/extra/$d" "$WORK/rootfs/"
     fi
@@ -192,6 +232,9 @@ wanted_patterns = [
     '/phylink',
     '/libphy',
     '/mdio',
+    '/brcmfmac',
+    '/brcmutil',
+    '/rt2800usb',
     '/ehci-hcd',
     '/ehci-pci',
     '/usb-storage',
@@ -211,6 +254,19 @@ wanted_patterns = [
     '/squashfs.ko',
     '/overlay.ko',
     '/loop.ko',
+    '/fuse.ko',
+    '/veth.ko',
+    '/bridge.ko',
+    '/tun.ko',
+    '/nf_tables.ko',
+    '/nft_ct.ko',
+    '/nft_nat.ko',
+    '/nft_masq.ko',
+    '/ip_tables.ko',
+    '/iptable_nat.ko',
+    '/iptable_filter.ko',
+    '/xt_MASQUERADE.ko',
+    '/xt_conntrack.ko',
 ]
 
 selected = set()
@@ -289,22 +345,49 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
-mkdir -p /dev/pts /dev/shm /run /tmp /mnt
+mkdir -p /dev/pts /dev/shm /run /tmp /mnt /sys/fs/cgroup /var/run/wpa_supplicant
 mount -t devpts devpts /dev/pts
 mount -t tmpfs -o size=64m tmpfs /tmp
 mount -t tmpfs -o size=16m tmpfs /run
+mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null || true
 
 hostname -F /etc/hostname 2>/dev/null || hostname boxee-alpine
 
 echo "=== Boxee Box DSM-380 — Alpine Linux x86 (Diskless RAM Mode) ==="
 uname -a
 
-# Load essential network & storage modules (works for both QEMU e1000 and CE4100 stmmac)
-for mod in af_packet e1000 stmmac-pci dwmac-intel ehci-pci usb-storage sdhci-pci mmc_block ext4 vfat squashfs overlay; do
+# Power optimization: enable PCI runtime PM on all devices
+for pm in /sys/bus/pci/devices/*/power/control; do
+    [ -w "$pm" ] && echo auto > "$pm" 2>/dev/null || true
+done
+
+# Load network, Wi-Fi (BCM4319/RT5370), storage, and container modules
+for mod in af_packet e1000 ehci-pci usb-storage brcmfmac rt2800usb sdhci-pci mmc_block ext4 vfat squashfs overlay veth bridge tun; do
     modprobe "$mod" 2>/dev/null || true
 done
 
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
+
+# Wi-Fi bringup if /etc/wpa_supplicant/boxee.conf was handed off via kjump
+if [ -f /etc/wpa_supplicant/boxee.conf ] && [ -x /sbin/wpa_supplicant -o -x /usr/sbin/wpa_supplicant ]; then
+    WPA_BIN=$(command -v wpa_supplicant)
+    # Wait briefly for USB Wi-Fi (brcmfmac / rt2800usb) to register wlan0
+    w=0
+    while [ ! -d /sys/class/net/wlan0 ] && [ $w -lt 25 ]; do
+        usleep 200000 2>/dev/null || sleep 1
+        w=$((w+1))
+    done
+    if [ -d /sys/class/net/wlan0 ]; then
+        echo "[alpine] Bringing up Wi-Fi wlan0 via $WPA_BIN..."
+        ip link set wlan0 up 2>/dev/null || ifconfig wlan0 up
+        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf
+        udhcpc -n -q -t 10 -T 2 -i wlan0 -s /usr/share/udhcpc/default.script && \
+            udhcpc -b -i wlan0 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
+        ip -4 addr show wlan0 2>/dev/null || ifconfig wlan0
+    else
+        echo "[alpine] Wi-Fi config staged, but no wlan0 detected yet"
+    fi
+fi
 
 if [ -d /sys/class/net/eth0 ]; then
     ip link set eth0 up 2>/dev/null || ifconfig eth0 up

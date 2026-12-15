@@ -3,6 +3,8 @@
 # diskless Alpine Linux x86 in RAM without touching NAND flash.
 #
 # Expects /tmp/kjump/{vmlinuz,initrd,kjump.ko} to be staged.
+# Automatically forwards Wi-Fi credentials from /data/alpine/wifi.conf or
+# stock /data/etc/boxeehal.conf into Alpine's initramfs in RAM (concatenated cpio).
 
 set -e
 KJ=/tmp/kjump
@@ -28,16 +30,91 @@ awk '
 }
 ' /proc/iomem > "$KJ/e820"
 
+emit_zeros() {
+    ZN="$1"
+    while [ "$ZN" -gt 0 ]; do
+        printf '\000'
+        ZN=$((ZN - 1))
+    done
+}
+
+# Pure-POSIX newc cpio emitter (works on BusyBox 1.10.2 with no cpio -o and no /dev/zero)
+emit_cpio_file() {
+    FNAME="$1"
+    FPATH="$2"
+    MODE="$3"
+    INO="$4"
+    if [ -n "$FPATH" ]; then
+        FSZ=$(wc -c < "$FPATH" | tr -d ' ')
+    else
+        FSZ=0
+    fi
+    NSZ=$(( ${#FNAME} + 1 ))
+    printf '070701%08X%08X00000000000000000000000100000000%08X00000000000000000000000000000000%08X00000000%s\000' \
+        "$INO" "$MODE" "$FSZ" "$NSZ" "$FNAME"
+    HPAD=$(( (4 - ((110 + NSZ) % 4)) % 4 ))
+    emit_zeros "$HPAD"
+    if [ -n "$FPATH" ] && [ "$FSZ" -gt 0 ]; then
+        cat "$FPATH"
+        DPAD=$(( (4 - (FSZ % 4)) % 4 ))
+        emit_zeros "$DPAD"
+    fi
+}
+
+# Forward Wi-Fi config into initrd RAM via concatenated cpio (if present)
+append_wifi_cpio() {
+    WPA_SRC=""
+    if [ -f /data/alpine/wpa_supplicant.conf ]; then
+        WPA_SRC=/data/alpine/wpa_supplicant.conf
+    elif [ -f /data/etc/boxeehal.conf ]; then
+        SSID=$(sed -n 's/.*"ssid":"\([^"]*\)".*/\1/p' /data/etc/boxeehal.conf | head -n 1)
+        PSK=$(sed -n 's/.*"key":"\([^"]*\)".*/\1/p' /data/etc/boxeehal.conf | head -n 1)
+        if [ -n "$SSID" ]; then
+            WPA_SRC="$KJ/boxee_wpa.conf"
+            {
+                echo "ctrl_interface=/var/run/wpa_supplicant"
+                echo "update_config=1"
+                echo "network={"
+                echo "    ssid=\"$SSID\""
+                if [ -n "$PSK" ]; then
+                    echo "    psk=\"$PSK\""
+                else
+                    echo "    key_mgmt=NONE"
+                fi
+                echo "}"
+            } > "$WPA_SRC"
+            echo "[kjump_boot] Extracted Wi-Fi SSID '$SSID' from /data/etc/boxeehal.conf"
+        fi
+    fi
+
+    if [ -n "$WPA_SRC" ] && [ -f "$KJ/initrd" ]; then
+        # Pad initrd to 4-byte boundary before appending uncompressed newc cpio
+        SZ=$(wc -c < "$KJ/initrd" | tr -d ' ')
+        PAD=$(( (4 - (SZ % 4)) % 4 ))
+        emit_zeros "$PAD" >> "$KJ/initrd"
+        {
+            emit_cpio_file "etc" "" 16877 101
+            emit_cpio_file "etc/wpa_supplicant" "" 16877 102
+            emit_cpio_file "etc/wpa_supplicant/boxee.conf" "$WPA_SRC" 33152 103
+            emit_cpio_file "TRAILER!!!" "" 0 0
+        } >> "$KJ/initrd"
+        echo "[kjump_boot] Appended /etc/wpa_supplicant/boxee.conf to RAM initrd"
+    fi
+}
+
+append_wifi_cpio
+
 if [ ! -f "$KJ/cmdline" ]; then
     echo "console=ttyS0,115200 rdinit=/init no_timer_check" > "$KJ/cmdline"
 fi
 
 echo "[kjump_boot] Staged e820 entries:"
 cat "$KJ/e820"
-echo "[kjump_boot] cmdline: $(cat $KJ/cmdline)"
+echo "[kjump_boot] cmdline: $(cat "$KJ/cmdline")"
 
-# Quiesce network interface DMA before warm-jump
+# Quiesce network interfaces before warm-jump (keep USB 5V power untouched so BCM4319 keeps SRAM firmware)
 ifconfig eth0 down 2>/dev/null || true
+ifconfig eth1 down 2>/dev/null || true
 sync
 
 echo "8 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true

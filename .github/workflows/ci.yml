@@ -56,16 +56,17 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 cpio gzip
       - name: Build diskless Alpine x86 kernel + initramfs
         run: python3 alpine/build_diskless.py
-      - name: Boot diskless Alpine x86 in QEMU & verify DHCP + Dropbear SSH
+      - name: Boot diskless Alpine x86 in QEMU & verify DHCP + SSH + Wi-Fi/Container stack
         run: |
           python3 emu/run_qemu.py \
             --mode alpine \
             --timeout 45 \
             --verify-ssh \
             --log alpine-qemu-ci.log \
-            --expect "ALPINE_DISKLESS_READY"
+            --post-cmd "set -e; wpa_supplicant -v >/dev/null; lsmod | grep -q brcmfmac; lsmod | grep -q overlay; lsmod | grep -q veth; lsmod | grep -q bridge; mount | grep -q cgroup2; grep -q auto /sys/bus/pci/devices/*/power/control; unshare -p -f -m --mount-proc true; echo CI_CHECKS_''PASSED" \
+            --expect "CI_CHECKS_PASSED"
           grep -q "inet 10.0.2.15" alpine-qemu-ci.log
-          echo "QEMU diskless Alpine x86 DHCP + Dropbear SSH verification: PASS"
+          echo "QEMU diskless Alpine x86 full stack verification: PASS"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

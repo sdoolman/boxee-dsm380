@@ -40,7 +40,7 @@ jobs:
           readelf -r kjump/kjump.ko | grep -q "^000000b4 .* init_module"
           readelf -r kjump/kjump.ko | grep -q "^00000110 .* cleanup_module"
           echo "kjump.ko 2.6.28 ABI verification: PASS"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kjump-ko
           path: |
@@ -67,7 +67,7 @@ jobs:
             --expect "CI_CHECKS_PASSED"
           grep -q "inet 10.0.2.15" alpine-qemu-ci.log
           echo "QEMU diskless Alpine x86 full stack verification: PASS"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: alpine-qemu-log

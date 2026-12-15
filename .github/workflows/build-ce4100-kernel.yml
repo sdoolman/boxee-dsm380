@@ -25,9 +25,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install kernel build & QEMU dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
+          sudo -E apt-get update -qq
+          sudo -E apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
             device-tree-compiler gcc-multilib qemu-system-x86 cpio gzip curl xz-utils
 

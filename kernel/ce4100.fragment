@@ -2,11 +2,17 @@
 # Applied on top of arch/x86/configs/i386_defconfig via scripts/kconfig/merge_config.sh
 
 # --- Intel Atom CE4100 ("Sodaville") Platform & Device Tree ---
+# X86_INTEL_CE depends on PCI && PCI_GODIRECT && X86_IO_APIC && RTC_DRV_CMOS && !X86_64
 CONFIG_X86_EXTENDED_PLATFORM=y
+CONFIG_PCI=y
+CONFIG_PCI_GODIRECT=y
+# CONFIG_PCI_GOANY is not set
+CONFIG_X86_IO_APIC=y
+CONFIG_RTC_CLASS=y
+CONFIG_RTC_DRV_CMOS=y
 CONFIG_X86_INTEL_CE=y
 CONFIG_OF=y
 CONFIG_OF_EARLY_FLATTREE=y
-CONFIG_PCI_GOANY=y
 CONFIG_HIGHMEM4G=y
 CONFIG_MATOM=y
 CONFIG_SMP=y

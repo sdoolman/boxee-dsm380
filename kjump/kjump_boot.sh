@@ -40,9 +40,11 @@ emit_zeros() {
 
 # Linux 6.x x86 requires usable low RAM (< 1 MiB) for realmode trampoline;
 # Boxee CE4100 /proc/iomem omits 0x00000000-0x0001ffff (below first reserved 0x20000).
+# Reserve 0x00010000-0x0001ffff for the persistent early-RAM flight recorder.
 if ! grep -q '^00000000 .* 1$' "$KJ/e820"; then
     {
-        echo "00000000 0001ffff 1"
+        echo "00000000 0000ffff 1"
+        echo "00010000 0001ffff 2"
         cat "$KJ/e820"
     } > "$KJ/e820.tmp"
     mv -f "$KJ/e820.tmp" "$KJ/e820"

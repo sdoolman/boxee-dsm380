@@ -326,6 +326,13 @@ __asm__(
 "    movw %ax, %gs\n"
 "    movw %ax, %ss\n"
 "    cld\n"
+/* Flight-recorder breadcrumb KJ01 + reset 0x00010000 early-RAM log header */
+"    movl $0x31304a4b, 0x00018000\n"
+"    movl $0x00000000, 0x00018004\n"
+"    movl $0x00000000, 0x00018008\n"
+"    movl $0x00000000, 0x0001800c\n"
+"    movl $0x00000000, 0x00010000\n"
+"    movl $0x474f4c42, 0x00010004\n"
 /* Quiesce Local APIC to BIOS-reset state (prevents stale timer/ISR vector races) */
 "    movl $0x1b, %ecx\n"
 "    rdmsr\n"
@@ -368,6 +375,7 @@ __asm__(
 "    decl %ebp\n"
 "    jmp 6b\n"
 "7:\n"
+"    movl $0x32304a4b, 0x00018004\n" /* KJ02: kernel payload copied */
 /* Copy initrd pages -> i_dst */
 "    movl 0x1c(%ebx), %edx\n"   /* edx = &i_pages[0] */
 "    movl 0x20(%ebx), %ebp\n"   /* ebp = i_count */
@@ -382,6 +390,7 @@ __asm__(
 "    decl %ebp\n"
 "    jmp 8b\n"
 "9:\n"
+"    movl $0x33304a4b, 0x00018008\n" /* KJ03: initrd copied, jumping to bzImage */
 /* Linux x86 32-bit Boot Protocol entry:
  *   ESI = phys(boot_params), EBP = EDI = EBX = 0, jmp kernel_entry
  */

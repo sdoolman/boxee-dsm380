@@ -49,3 +49,41 @@ if old not in text:
 
 io_apic.write_text(text.replace(old, new, 1), encoding="utf-8")
 print(f"[patch_ce4100] Patched {io_apic} (check_timer NULL cfg guard)")
+
+# Fix 2: arch/x86/kernel/early_printk.c — tee early_serial_write into 32 KB
+# persistent early-RAM flight recorder at phys 0x00010000..0x00017fff (active
+# only when kjump.ko wrote magic "BLOG" = 0x474f4c42 at phys 0x00010004).
+ep = src / "arch/x86/kernel/early_printk.c"
+ep_text = ep.read_text(encoding="utf-8")
+ep_old = """static void early_serial_write(struct console *con, const char *s, unsigned n)
+{
+\twhile (*s && n-- > 0) {"""
+ep_new = """static void early_serial_write(struct console *con, const char *s, unsigned n)
+{
+\tvolatile u32 *ram_pos = (volatile u32 *)__va(0x00010000);
+\tvolatile u32 *ram_mag = (volatile u32 *)__va(0x00010004);
+\tchar *ram_buf = (char *)__va(0x00010008);
+
+\tif (*ram_mag == 0x474f4c42U) {
+\t\tu32 pos = *ram_pos;
+\t\tunsigned i;
+\t\tif (pos >= 0x7ff0U)
+\t\t\tpos = 0;
+\t\tfor (i = 0; i < n && s[i]; i++) {
+\t\t\tram_buf[pos++] = s[i];
+\t\t\tif (pos >= 0x7ff0U)
+\t\t\t\tpos = 0;
+\t\t}
+\t\t*ram_pos = pos;
+\t}
+\twhile (*s && n-- > 0) {"""
+
+if ep_old not in ep_text:
+    idx = ep_text.find("early_serial_write")
+    sys.stderr.write(f"ERROR: expected early_serial_write snippet not found in {ep}\n")
+    if idx != -1:
+        sys.stderr.write(ep_text[idx:idx+400] + "\n")
+    sys.exit(1)
+
+ep.write_text(ep_text.replace(ep_old, ep_new, 1), encoding="utf-8")
+print(f"[patch_ce4100] Patched {ep} (0x00010000 early-RAM flight recorder)")

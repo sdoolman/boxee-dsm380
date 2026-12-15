@@ -602,6 +602,19 @@ int init_module(void)
     printk("<6>kjump: JUMPING! stage=0x%08x tramp=0x%08x entry=0x%08x initrd=0x%08x\n",
            virt_to_phys(st), ti->tramp_phys, KERNEL_DST_PHYS, INITRD_DST_PHYS);
 
+    /* Dry-run mode: verify all allocations, e820, subarch, DTB without jumping */
+    void *drf = filp_open("/tmp/kjump/dryrun", 0, 0);
+    if (!IS_ERR_PTR(drf)) {
+        filp_close(drf, 0);
+        printk("<6>kjump: DRYRUN OK — freeing pages and returning cleanly to stock OS!\n");
+        for (j = 0; j < st->k_count; j++)
+            free_pages(st->k_pages[j] + PAGE_OFFSET, 0);
+        for (j = 0; j < st->i_count; j++)
+            free_pages(st->i_pages[j] + PAGE_OFFSET, 0);
+        free_pages(st_virt, STAGE_ORDER);
+        return -11;
+    }
+
     /* Clear NX bit (bit 63) on st->tramp_code's PAE PTE so we can jump to it */
     {
         u32 cr3, cr4;

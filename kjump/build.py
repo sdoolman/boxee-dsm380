@@ -22,10 +22,10 @@ def to_linux_path(p: Path) -> str:
     return f"/mnt/{s[0].lower()}{s[2:].replace(os.sep, '/')}"
 
 
-def main() -> int:
-    src = to_linux_path(KJUMP_DIR / "kjump.c")
-    obj = "/tmp/kjump.o"
-    out = to_linux_path(KJUMP_DIR / "kjump.ko")
+def build_one(name: str) -> int:
+    src = to_linux_path(KJUMP_DIR / f"{name}.c")
+    obj = f"/tmp/{name}.o"
+    out = to_linux_path(KJUMP_DIR / f"{name}.ko")
 
     script = f"""
 set -euo pipefail
@@ -35,7 +35,7 @@ gcc -m32 -mregparm=3 -march=i686 -O2 -Wall -Wextra -Werror \\
     -c {src!r} -o {obj!r}
 ld -m elf_i386 -r {obj!r} -o {out!r}
 rm -f {obj!r}
-echo "=== BUILT kjump.ko ==="
+echo "=== BUILT {name}.ko ==="
 ls -lh {out!r}
 modinfo {out!r}
 readelf -SW {out!r} | grep -E "this_module|modinfo"
@@ -47,6 +47,14 @@ readelf -r {out!r} | grep -A4 "this_module"
         input=script.replace("\r\n", "\n").encode("utf-8"),
     )
     return proc.returncode
+
+
+def main() -> int:
+    for name in ("kjump", "wdt_probe"):
+        rc = build_one(name)
+        if rc != 0:
+            return rc
+    return 0
 
 
 if __name__ == "__main__":

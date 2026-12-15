@@ -75,6 +75,7 @@ ep_new = """static void early_serial_write(struct console *con, const char *s, u
 \t\t\t\tpos = 0;
 \t\t}
 \t\t*ram_pos = pos;
+\t\treturn;
 \t}
 \twhile (*s && n-- > 0) {"""
 

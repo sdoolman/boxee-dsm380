@@ -104,8 +104,18 @@ append_wifi_cpio() {
 
 append_wifi_cpio
 
+# Auto-detect Intel Atom CE4100 SoC (PCI host bridge 8086:0708) -> X86_SUBARCH_CE4100 (4)
+if [ ! -f "$KJ/subarch" ]; then
+    if grep -q "80860708" /proc/bus/pci/devices 2>/dev/null; then
+        echo "4" > "$KJ/subarch"
+        echo "[kjump_boot] Detected Intel CE4100 SoC (subarch=4)"
+    else
+        echo "0" > "$KJ/subarch"
+    fi
+fi
+
 if [ ! -f "$KJ/cmdline" ]; then
-    echo "console=ttyS0,115200 rdinit=/init no_timer_check" > "$KJ/cmdline"
+    echo "console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=p,t,k" > "$KJ/cmdline"
 fi
 
 echo "[kjump_boot] Staged e820 entries:"

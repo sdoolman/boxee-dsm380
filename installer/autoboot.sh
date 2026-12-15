@@ -37,6 +37,9 @@ cp -f "$ALPINE_DIR/vmlinuz" "$KJ/vmlinuz"
 cp -f "$ALPINE_DIR/initrd" "$KJ/initrd"
 cp -f "$ALPINE_DIR/kjump.ko" "$KJ/kjump.ko"
 cp -f "$ALPINE_DIR/kjump_boot.sh" "$KJ/kjump_boot.sh"
+if [ -f "$ALPINE_DIR/ce4100.dtb" ]; then
+    cp -f "$ALPINE_DIR/ce4100.dtb" "$KJ/ce4100.dtb"
+fi
 if [ -f "$ALPINE_DIR/cmdline" ]; then
     cp -f "$ALPINE_DIR/cmdline" "$KJ/cmdline"
 fi

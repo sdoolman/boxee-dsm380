@@ -98,6 +98,15 @@ struct __attribute__((packed)) e820_entry {
 #define STAGE_ORDER  5   /* 128 KB physically contiguous */
 #define STAGE_SIZE   (PAGE_SIZE << STAGE_ORDER)
 
+/* Linux x86 Boot Protocol setup_data header (SETUP_DTB = 2) */
+struct __attribute__((packed)) x86_setup_data {
+    u64 next;
+    u32 type;
+    u32 len;
+};
+
+#define MAX_DTB_SIZE 32768
+
 struct __attribute__((aligned(4096))) kjump_stage {
     u8  boot_params[4096];        /* +0x0000 */
     char cmdline[4096];           /* +0x1000 */
@@ -111,7 +120,7 @@ struct __attribute__((aligned(4096))) kjump_stage {
     u32 k_tail_bytes;             /* bytes in last kernel page (or 4096) */
     u32 i_count;
     u32 i_tail_bytes;
-    u32 kernel_entry;             /* 0x01000000 */
+    u32 kernel_entry;             /* 0x02000000 */
     u32 boot_params_phys;
     u32 stage_phys;
     u32 pae_pdpt_phys;
@@ -123,6 +132,8 @@ struct __attribute__((aligned(4096))) kjump_stage {
     u8  tramp_stack[4096] __attribute__((aligned(16)));
     u32 k_pages[MAX_K_PAGES];
     u32 i_pages[MAX_I_PAGES];
+    struct x86_setup_data dtb_hdr __attribute__((aligned(16)));
+    u8  dtb_data[MAX_DTB_SIZE];
 };
 
 static u32 reject_list[MAX_REJECT_PAGES];
@@ -515,8 +526,35 @@ int init_module(void)
     *(u16 *)(st->boot_params + 0x224) = 0xDE00;  /* heap_end_ptr */
     *(u32 *)(st->boot_params + 0x228) = virt_to_phys(st->cmdline); /* cmd_line_ptr */
 
+    /* Optional hardware_subarch (0 = PC/QEMU, 4 = X86_SUBARCH_CE4100) */
+    u32 subarch = 0;
+    void *sf = filp_open("/tmp/kjump/subarch", 0, 0);
+    if (!IS_ERR_PTR(sf)) {
+        char sbuf[16];
+        int srd = kernel_read(sf, 0, sbuf, sizeof(sbuf) - 1);
+        filp_close(sf, 0);
+        if (srd > 0 && sbuf[0] >= '0' && sbuf[0] <= '9')
+            subarch = (u32)(sbuf[0] - '0');
+    }
+    *(u32 *)(st->boot_params + 0x23c) = subarch;
+
+    /* Optional Device Tree Blob (SETUP_DTB = 2) for Intel CE4100 */
+    u32 dtb_len = 0;
+    void *df = filp_open("/tmp/kjump/ce4100.dtb", 0, 0);
+    if (!IS_ERR_PTR(df)) {
+        int drd = kernel_read(df, 0, (char *)st->dtb_data, MAX_DTB_SIZE);
+        filp_close(df, 0);
+        if (drd > 64) {
+            dtb_len = (u32)drd;
+            st->dtb_hdr.next = 0;
+            st->dtb_hdr.type = 2; /* SETUP_DTB */
+            st->dtb_hdr.len = dtb_len;
+            *(u64 *)(st->boot_params + 0x250) = (u64)virt_to_phys(&st->dtb_hdr);
+        }
+    }
+
     int n_e820 = load_e820(st);
-    printk("<6>kjump: e820=%d entries, cmdline='%s'\n", n_e820, st->cmdline);
+    printk("<6>kjump: e820=%d subarch=%u dtb=%u cmdline='%s'\n", n_e820, subarch, dtb_len, st->cmdline);
 
     /* Build dual-mapped PAE page tables (0..1GB identity AND 0xC0000000..0xFFFFFFFF -> 0..1GB) */
     u32 j;

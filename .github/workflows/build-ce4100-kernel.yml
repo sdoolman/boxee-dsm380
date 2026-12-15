@@ -1,0 +1,89 @@
+name: Build CE4100 Linux 6.12 LTS Kernel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kernel/**"
+      - ".github/workflows/build-ce4100-kernel.yml"
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: "Linux 6.12 LTS version (e.g. 6.12.34)"
+        required: false
+        default: "6.12.34"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-ce4100-kernel:
+    name: Compile Linux 6.12 LTS (CE4100) & Verify in QEMU
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kernel build & QEMU dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            device-tree-compiler gcc-multilib qemu-system-x86 cpio gzip curl xz-utils
+
+      - name: Download Linux 6.12 LTS source
+        env:
+          KVER: ${{ github.event.inputs.kernel_version || '6.12.34' }}
+        run: |
+          echo "Downloading linux-${KVER}.tar.xz..."
+          curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KVER}.tar.xz" -o /tmp/linux.tar.xz
+          mkdir -p /tmp/linux-src
+          tar -xf /tmp/linux.tar.xz --strip-components=1 -C /tmp/linux-src
+          rm -f /tmp/linux.tar.xz
+
+      - name: Configure & compile vmlinuz-ce4100 + falconfalls.dtb
+        run: |
+          set -euo pipefail
+          cd /tmp/linux-src
+          make ARCH=i386 i386_defconfig
+          ./scripts/kconfig/merge_config.sh -m .config "$GITHUB_WORKSPACE/kernel/ce4100.fragment"
+          make ARCH=i386 olddefconfig
+
+          echo "=== Verifying critical CE4100 & Wi-Fi/Container flags ==="
+          for f in CONFIG_X86_INTEL_CE CONFIG_E1000 CONFIG_BRCMFMAC CONFIG_BRCMFMAC_USB CONFIG_RT2800USB CONFIG_OVERLAY_FS CONFIG_CGROUPS CONFIG_VETH CONFIG_BRIDGE CONFIG_PSTORE_RAM CONFIG_PANIC_TIMEOUT; do
+            grep -E "^${f}=" .config
+          done
+
+          make ARCH=i386 -j"$(nproc)" bzImage
+          mkdir -p "$GITHUB_WORKSPACE/build-ce4100"
+          cp arch/x86/boot/bzImage "$GITHUB_WORKSPACE/build-ce4100/vmlinuz-ce4100"
+          cp .config "$GITHUB_WORKSPACE/build-ce4100/config-ce4100"
+
+          if [ -f arch/x86/platform/ce4100/falconfalls.dts ]; then
+            dtc -I dts -O dtb -o "$GITHUB_WORKSPACE/build-ce4100/ce4100.dtb" arch/x86/platform/ce4100/falconfalls.dts
+          fi
+          ls -lh "$GITHUB_WORKSPACE/build-ce4100/"
+
+      - name: Build diskless Alpine initramfs & verify vmlinuz-ce4100 in QEMU
+        run: |
+          python3 alpine/build_diskless.py
+          python3 emu/run_qemu.py \
+            --mode alpine \
+            --kernel build-ce4100/vmlinuz-ce4100 \
+            --initrd alpine/staging/initramfs-alpine.cpio.gz \
+            --timeout 45 \
+            --verify-ssh \
+            --log ce4100-qemu.log \
+            --post-cmd "set -e; uname -a; wpa_supplicant -v >/dev/null; mount | grep -q cgroup2; grep -q auto /sys/bus/pci/devices/*/power/control; unshare -p -f -m --mount-proc true; echo CE4100_QEMU_''PASS" \
+            --expect "CE4100_QEMU_PASS"
+          grep -q "inet 10.0.2.15" ce4100-qemu.log
+          echo "vmlinuz-ce4100 QEMU verification: PASS"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ce4100-kernel
+          path: |
+            build-ce4100/vmlinuz-ce4100
+            build-ce4100/ce4100.dtb
+            build-ce4100/config-ce4100
+            ce4100-qemu.log

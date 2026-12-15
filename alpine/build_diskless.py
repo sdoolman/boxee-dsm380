@@ -369,6 +369,7 @@ done
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
 
 # Wi-Fi bringup if /etc/wpa_supplicant/boxee.conf was handed off via kjump
+GOT_NET=0
 if [ -f /etc/wpa_supplicant/boxee.conf ] && [ -x /sbin/wpa_supplicant -o -x /usr/sbin/wpa_supplicant ]; then
     WPA_BIN=$(command -v wpa_supplicant)
     # Wait briefly for USB Wi-Fi (brcmfmac / rt2800usb) to register wlan0
@@ -380,9 +381,11 @@ if [ -f /etc/wpa_supplicant/boxee.conf ] && [ -x /sbin/wpa_supplicant -o -x /usr
     if [ -d /sys/class/net/wlan0 ]; then
         echo "[alpine] Bringing up Wi-Fi wlan0 via $WPA_BIN..."
         ip link set wlan0 up 2>/dev/null || ifconfig wlan0 up
-        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf
-        udhcpc -n -q -t 10 -T 2 -i wlan0 -s /usr/share/udhcpc/default.script && \
+        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf -f /tmp/wpa.log
+        if udhcpc -n -q -t 10 -T 2 -i wlan0 -s /usr/share/udhcpc/default.script; then
+            GOT_NET=1
             udhcpc -b -i wlan0 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
+        fi
         ip -4 addr show wlan0 2>/dev/null || ifconfig wlan0
     else
         echo "[alpine] Wi-Fi config staged, but no wlan0 detected yet"
@@ -393,6 +396,7 @@ if [ -d /sys/class/net/eth0 ]; then
     ip link set eth0 up 2>/dev/null || ifconfig eth0 up
     echo "[alpine] Requesting DHCP lease on eth0..."
     if udhcpc -n -q -t 5 -T 2 -i eth0 -s /usr/share/udhcpc/default.script; then
+        GOT_NET=1
         # Keep lease renewed in background
         udhcpc -b -i eth0 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
     else
@@ -403,6 +407,38 @@ if [ -d /sys/class/net/eth0 ]; then
         ip addr add "169.254.$R1.$R2/16" dev eth0 2>/dev/null || ifconfig eth0 "169.254.$R1.$R2" netmask 255.255.0.0
     fi
     ip -4 addr show eth0 2>/dev/null || ifconfig eth0
+fi
+
+# Diagnostic dump + auto-reboot back to stock OS if test mode failed to get network
+if grep -q "boxee_test=1" /proc/cmdline; then
+    {{
+        echo "=== BOXEE ALPINE DIAG ==="
+        uname -a
+        echo "=== CMDLINE ==="; cat /proc/cmdline
+        echo "=== LSMOD ==="; lsmod
+        echo "=== USB ==="; for u in /sys/bus/usb/devices/*/idVendor; do [ -f "$u" ] && d=$(dirname "$u") && echo "$(basename "$d") $(cat "$d/idVendor"):$(cat "$d/idProduct") $(cat "$d/product" 2>/dev/null)"; done
+        echo "=== PCI ==="; for p in /sys/bus/pci/devices/*; do [ -d "$p" ] && echo "$(basename "$p") $(cat "$p/vendor"):$(cat "$p/device") drv=$(basename "$(readlink "$p/driver" 2>/dev/null)" 2>/dev/null)"; done
+        echo "=== NET ==="; ip -4 addr 2>/dev/null || ifconfig -a
+        echo "=== WPA LOG ==="; cat /tmp/wpa.log 2>/dev/null || true
+        echo "=== DMESG ==="; dmesg
+    }} > /tmp/boxee_diag.log 2>&1
+
+    for dev in /dev/sd[a-z][0-9] /dev/sd[a-z] /dev/mmcblk0p[0-9]; do
+        [ -b "$dev" ] || continue
+        if mount -o rw "$dev" /mnt 2>/dev/null; then
+            cp -f /tmp/boxee_diag.log /mnt/boxee_diag.log 2>/dev/null || true
+            sync
+            umount /mnt
+            echo "[alpine] Wrote /boxee_diag.log to $dev"
+            break
+        fi
+    done
+
+    if [ "$GOT_NET" -eq 0 ]; then
+        echo "[alpine] boxee_test=1 and no network lease — auto-rebooting to stock OS in 3s..."
+        sleep 3
+        reboot -f
+    fi
 fi
 
 # Optional diskless persistence: apply boxee.apkovl.tar.gz from any attached USB/SD if present

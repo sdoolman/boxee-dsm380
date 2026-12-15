@@ -32,6 +32,7 @@ fetch_bundle() {
     wget -q -O "$DEST/initrd"        "$BASE_URL/initramfs-alpine.cpio.gz"
     wget -q -O "$DEST/kjump.ko"      "$BASE_URL/kjump.ko"
     wget -q -O "$DEST/kjump_boot.sh" "$BASE_URL/kjump_boot.sh"
+    wget -q -O "$DEST/ce4100.dtb"    "$BASE_URL/ce4100.dtb" 2>/dev/null || rm -f "$DEST/ce4100.dtb"
 
     # Optional checksum verification if SHA256SUMS.txt + sha256sum are available
     if command -v sha256sum >/dev/null 2>&1; then
@@ -57,8 +58,9 @@ fetch_bundle() {
 case "$MODE" in
     test)
         [ -n "$BASE_URL" ] || usage
-        echo "[install] === TEST MODE (non-persistent; power-cycle returns to stock) ==="
+        echo "[install] === TEST MODE (non-persistent; auto-reboots to stock if network fails) ==="
         fetch_bundle "$KJ"
+        echo "console=ttyS0,115200 rdinit=/init no_timer_check panic=5 reboot=p,t,k boxee_test=1" > "$KJ/cmdline"
         exec sh "$KJ/kjump_boot.sh"
         ;;
 

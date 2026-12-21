@@ -28,7 +28,7 @@ DL_DIR = PROJ_DIR / "alpine" / "dl"
 STAGING_DIR = PROJ_DIR / "alpine" / "staging"
 
 ALPINE_BRANCH = "v3.25"
-ALPINE_VERSION = "3.25.0"
+ALPINE_VERSION = "3.25.1"
 MIRROR = "https://dl-cdn.alpinelinux.org/alpine"
 
 

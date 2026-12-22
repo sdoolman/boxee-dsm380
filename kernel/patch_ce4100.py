@@ -94,11 +94,15 @@ print(f"[patch_ce4100] Patched {ep} (0x00010000 early-RAM flight recorder)")
 # rather than Intel reference 8086:2e70. Add pci192e,0101 compatible entries.
 dts = src / "arch/x86/platform/ce4100/falconfalls.dts"
 if dts.exists():
+    import re
     dts_text = dts.read_text(encoding="utf-8")
-    old_usb = '"pci8086,2e70.2", "pci8086,2e70", "pciclass0c0320", "pciclass0c03"'
-    new_usb = '"pci192e,0101.4", "pci192e,0101", "pci8086,2e70.2", "pci8086,2e70", "pciclass0c0320", "pciclass0c03"'
-    if old_usb in dts_text:
-        dts.write_text(dts_text.replace(old_usb, new_usb), encoding="utf-8")
-        print(f"[patch_ce4100] Patched {dts} (added pci192e,0101 for Boxee DSM-380 EHCI)")
+    dts_new, n = re.subn(
+        r'compatible = "pci8086,2e70[^"]*";',
+        'compatible = "pci192e,0101.4", "pci192e,0101", "pci8086,2e70.2", "pci8086,2e70", "pciclass0c0320", "pciclass0c03";',
+        dts_text,
+    )
+    if n:
+        dts.write_text(dts_new, encoding="utf-8")
+        print(f"[patch_ce4100] Patched {dts} ({n} USB EHCI nodes -> added pci192e,0101)")
     else:
         print(f"[patch_ce4100] NOTE: usb compatible pattern not found in {dts}; leaving unchanged")

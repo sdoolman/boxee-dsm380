@@ -423,6 +423,13 @@ if grep -q "boxee_test=1" /proc/cmdline; then
         echo "=== DMESG ==="; dmesg
     }} > /tmp/boxee_diag.log 2>&1
 
+    # Wait briefly for USB storage (/dev/sda1) to finish enumerating before saving diag log
+    dw=0
+    while [ ! -b /dev/sda1 ] && [ ! -b /dev/sda ] && [ ! -b /dev/mmcblk0p1 ] && [ $dw -lt 10 ]; do
+        sleep 1
+        dw=$((dw+1))
+    done
+
     for dev in /dev/sd[a-z][0-9] /dev/sd[a-z] /dev/mmcblk0p[0-9]; do
         [ -b "$dev" ] || continue
         if mount -t vfat -o rw "$dev" /mnt 2>/dev/null || mount -o rw "$dev" /mnt 2>/dev/null; then

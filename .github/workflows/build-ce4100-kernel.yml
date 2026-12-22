@@ -22,7 +22,7 @@ jobs:
     name: Compile Linux 6.12 LTS (CE4100) & Verify in QEMU
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install kernel build & QEMU dependencies
         env:

@@ -15,7 +15,7 @@ jobs:
     name: Lint Python & Shell
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
       - name: Python syntax check
@@ -27,7 +27,7 @@ jobs:
     name: Build & Verify kjump.ko (2.6.28 ABI)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install 32-bit compiler & module tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib binutils kmod
       - name: Build kjump.ko (-Werror)
@@ -51,7 +51,7 @@ jobs:
     name: Build Diskless Alpine x86 & Boot in QEMU
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install QEMU i386 & build tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 cpio gzip
       - name: Build diskless Alpine x86 kernel + initramfs

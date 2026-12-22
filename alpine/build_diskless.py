@@ -425,7 +425,7 @@ if grep -q "boxee_test=1" /proc/cmdline; then
 
     for dev in /dev/sd[a-z][0-9] /dev/sd[a-z] /dev/mmcblk0p[0-9]; do
         [ -b "$dev" ] || continue
-        if mount -o rw "$dev" /mnt 2>/dev/null; then
+        if mount -t vfat -o rw "$dev" /mnt 2>/dev/null || mount -o rw "$dev" /mnt 2>/dev/null; then
             cp -f /tmp/boxee_diag.log /mnt/boxee_diag.log 2>/dev/null || true
             sync
             umount /mnt

@@ -88,3 +88,17 @@ if ep_old not in ep_text:
 
 ep.write_text(ep_text.replace(ep_old, ep_new, 1), encoding="utf-8")
 print(f"[patch_ce4100] Patched {ep} (0x00010000 early-RAM flight recorder)")
+
+# Fix 3: arch/x86/platform/ce4100/falconfalls.dts — real Boxee Box DSM-380
+# uses TransDimension TDI 192e:0101 EHCI controllers at 01:0d.0 and 01:0d.1
+# rather than Intel reference 8086:2e70. Add pci192e,0101 compatible entries.
+dts = src / "arch/x86/platform/ce4100/falconfalls.dts"
+if dts.exists():
+    dts_text = dts.read_text(encoding="utf-8")
+    old_usb = '"pci8086,2e70.2", "pci8086,2e70", "pciclass0c0320", "pciclass0c03"'
+    new_usb = '"pci192e,0101.4", "pci192e,0101", "pci8086,2e70.2", "pci8086,2e70", "pciclass0c0320", "pciclass0c03"'
+    if old_usb in dts_text:
+        dts.write_text(dts_text.replace(old_usb, new_usb), encoding="utf-8")
+        print(f"[patch_ce4100] Patched {dts} (added pci192e,0101 for Boxee DSM-380 EHCI)")
+    else:
+        print(f"[patch_ce4100] NOTE: usb compatible pattern not found in {dts}; leaving unchanged")

@@ -186,6 +186,10 @@ cfg_replacements = [
         "static void brcmf_cfg80211_escan_timeout_worker(struct work_struct *work)\n{\n\tstruct brcmf_cfg80211_info *cfg =\n\t\t\tcontainer_of(work, struct brcmf_cfg80211_info,\n\t\t\t\t     escan_timeout_work);\n\n\tbrcmf_inform_bss(cfg);\n\tbrcmf_notify_escan_complete(cfg, cfg->escan_info.ifp, true, true);\n}",
         "static void brcmf_cfg80211_escan_timeout_worker(struct work_struct *work)\n{\n\tstruct brcmf_cfg80211_info *cfg =\n\t\t\tcontainer_of(work, struct brcmf_cfg80211_info,\n\t\t\t\t     escan_timeout_work);\n\n\tif (cfg->escan_info.escan_state & 0x40000000) {\n\t\tstruct brcmf_scan_results *res = (struct brcmf_scan_results *)cfg->escan_info.escan_buf;\n\t\ts32 err;\n\t\tcfg->escan_info.escan_state &= ~0x40000000;\n\t\tres->buflen = BRCMF_DCMD_MAXLEN;\n\t\tres->version = BRCMF_BSS_INFO_VERSION;\n\t\tres->count = 0;\n\t\terr = brcmf_fil_cmd_data_get(cfg->escan_info.ifp, BRCMF_C_SCAN_RESULTS,\n\t\t\t\t\t     cfg->escan_info.escan_buf, BRCMF_DCMD_MAXLEN);\n\t\tbrcmf_dbg(SCAN, \"legacy WLC_SCAN_RESULTS err=%d count=%u ver=%u\\n\", err, res->count, res->version);\n\t\tif (!err)\n\t\t\tbrcmf_inform_bss(cfg);\n\t\tbrcmf_notify_escan_complete(cfg, cfg->escan_info.ifp, false, false);\n\t\treturn;\n\t}\n\tbrcmf_inform_bss(cfg);\n\tbrcmf_notify_escan_complete(cfg, cfg->escan_info.ifp, true, true);\n}",
     ),
+    (
+        "\t\tcfg80211_connect_done(ndev, &conn_params, GFP_KERNEL);\n\t\tbrcmf_dbg(CONN, \"Report connect result - connection %s\\n\",\n\t\t\t  completed ? \"succeeded\" : \"failed\");",
+        "\t\tcfg80211_connect_done(ndev, &conn_params, GFP_KERNEL);\n\t\tif (completed && profile->use_fwsup == BRCMF_PROFILE_FWSUP_PSK) {\n\t\t\tcfg80211_port_authorized(ndev, profile->bssid, NULL, 0, GFP_KERNEL);\n\t\t\tbrcmf_dbg(CONN, \"Report port authorized (FWSUP PSK)\\n\");\n\t\t}\n\t\tbrcmf_dbg(CONN, \"Report connect result - connection %s\\n\",\n\t\t\t  completed ? \"succeeded\" : \"failed\");",
+    ),
 ]
 for old_s, new_s in cfg_replacements:
     if old_s not in cfg_text:

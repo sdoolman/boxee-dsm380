@@ -106,3 +106,17 @@ if dts.exists():
         print(f"[patch_ce4100] Patched {dts} ({n} USB EHCI nodes -> added pci192e,0101)")
     else:
         print(f"[patch_ce4100] NOTE: usb compatible pattern not found in {dts}; leaving unchanged")
+
+# Fix 4: drivers/net/ethernet/intel/e1000/e1000_hw.h — upstream typo!
+# RTL_PHY_CTRL_SPD_100 is defined as 0x200000 instead of 0x2000 (BMCR bit 13).
+# Because phy_data is u16, `phy_data & 0x200000` is ALWAYS 0, forcing Boxee Box's
+# Realtek RTL8201N 10/100 PHY MAC side to 10 Mbps while the PHY links at 100 Mbps!
+e1k_h = src / "drivers/net/ethernet/intel/e1000/e1000_hw.h"
+e1k_text = e1k_h.read_text(encoding="utf-8")
+old_spd = "#define RTL_PHY_CTRL_SPD_100    0x200000 /* Force 100Mb */"
+new_spd = "#define RTL_PHY_CTRL_SPD_100    0x2000   /* Force 100Mb (fix u16 typo 0x200000) */"
+if old_spd not in e1k_text:
+    sys.stderr.write(f"ERROR: expected RTL_PHY_CTRL_SPD_100 typo not found in {e1k_h}\n")
+    sys.exit(1)
+e1k_h.write_text(e1k_text.replace(old_spd, new_spd, 1), encoding="utf-8")
+print(f"[patch_ce4100] Patched {e1k_h} (RTL_PHY_CTRL_SPD_100: 0x200000 -> 0x2000)")

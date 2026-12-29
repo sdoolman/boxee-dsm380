@@ -144,8 +144,7 @@ echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
 echo "8 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
 echo "[kjump_boot] Loading kjump.ko..."
 
-# Quiesce wired eth0 only first; run dryrun while eth1 stays up so any insmod error is visible over telnet
-ifconfig eth0 down 2>/dev/null || true
+# Run dryrun while both eth0 and eth1 stay up so any insmod error is visible over Ethernet or Wi-Fi
 if [ ! -f "$KJ/dryrun" ]; then
     echo "1" > "$KJ/dryrun"
     insmod "$KJ/kjump.ko" 2>/dev/null || true
@@ -153,14 +152,15 @@ if [ ! -f "$KJ/dryrun" ]; then
     if ! dmesg | tail -n 15 | grep -q "DRYRUN OK"; then
         echo "[kjump_boot] ERROR: kjump.ko dryrun failed!"
         dmesg | tail -n 30
-        ifconfig eth0 up 2>/dev/null || true
         exit 1
     fi
-    echo "[kjump_boot] Dryrun OK — quiescing eth1 & USB mounts before live jump..."
+    echo "[kjump_boot] Dryrun OK — quiescing eth0, eth1, dhd & USB mounts before live jump..."
 fi
 
-# Stop active Wi-Fi/USB EHCI DMA before jumping so DMA cannot corrupt kernel/initrd in RAM
+# Stop active Ethernet/Wi-Fi/USB EHCI DMA before jumping so DMA cannot corrupt kernel/initrd in RAM
+ifconfig eth0 down 2>/dev/null || true
 ifconfig eth1 down 2>/dev/null || true
+rmmod dhd 2>/dev/null || true
 sync
 for m in /tmp/mnt/*; do
     [ -d "$m" ] && umount "$m" 2>/dev/null || true

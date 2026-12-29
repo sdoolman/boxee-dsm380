@@ -62,10 +62,12 @@ jobs:
           done
           [ "$MISSING" -eq 0 ]
 
-          make ARCH=i386 -j"$(nproc)" bzImage
+          make ARCH=i386 -j"$(nproc)" bzImage modules
           mkdir -p "$GITHUB_WORKSPACE/build-ce4100"
           cp arch/x86/boot/bzImage "$GITHUB_WORKSPACE/build-ce4100/vmlinuz-ce4100"
           cp .config "$GITHUB_WORKSPACE/build-ce4100/config-ce4100"
+          make ARCH=i386 INSTALL_MOD_PATH=/tmp/mods-ce4100 modules_install
+          tar -czf "$GITHUB_WORKSPACE/build-ce4100/modules-ce4100.tar.gz" -C /tmp/mods-ce4100 lib/modules
 
           if [ -f arch/x86/platform/ce4100/falconfalls.dts ]; then
             dtc -I dts -O dtb -o "$GITHUB_WORKSPACE/build-ce4100/ce4100.dtb" arch/x86/platform/ce4100/falconfalls.dts
@@ -94,4 +96,5 @@ jobs:
             build-ce4100/vmlinuz-ce4100
             build-ce4100/ce4100.dtb
             build-ce4100/config-ce4100
+            build-ce4100/modules-ce4100.tar.gz
             ce4100-qemu.log

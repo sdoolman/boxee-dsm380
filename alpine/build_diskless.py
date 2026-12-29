@@ -131,6 +131,11 @@ def main() -> int:
     parser.add_argument("--branch", default=ALPINE_BRANCH)
     parser.add_argument("--version", default=ALPINE_VERSION)
     parser.add_argument("--latest", action="store_true", help="Auto-resolve latest stable Alpine x86 release")
+    parser.add_argument(
+        "--ce4100-modules",
+        default="",
+        help="Optional modules-ce4100.tar.gz to bundle CE4100 Linux 6.12 brcmfmac/thermal modules",
+    )
     args = parser.parse_args()
 
     if args.latest:
@@ -160,6 +165,7 @@ def main() -> int:
 
     # Assemble rootfs + selective kernel modules + diskless /init inside WSL
     # (native Linux filesystem preserves symlinks, permissions, and runs depmod/cpio cleanly)
+    ce4100_mods_wsl = repr(win_to_wsl(Path(args.ce4100_modules))) if args.ce4100_modules else "''"
     wsl_script = f"""
 set -euo pipefail
 WORK=~/boxee_work/alpine_build
@@ -302,6 +308,23 @@ with open(os.path.join(dst_mod, 'modules.dep'), 'w') as out:
 print(f'[alpine] Bundled {{len(selected)}} kernel modules ({{total_bytes // 1024}} KB)')
 PYEOF
 
+# Optional CE4100 Linux 6.12 modules (brcmfmac BCDC v1 + legacy WLC_SCAN + thermal)
+CE4100_MODS_TAR={ce4100_mods_wsl}
+if [ -n "$CE4100_MODS_TAR" ] && [ -f "$CE4100_MODS_TAR" ]; then
+    echo "[alpine] Bundling CE4100 kernel modules from $CE4100_MODS_TAR..."
+    rm -rf "$WORK/ce_mods"
+    mkdir -p "$WORK/ce_mods"
+    tar -xzf "$CE4100_MODS_TAR" -C "$WORK/ce_mods"
+    CE_KVER=$(basename "$(ls -d "$WORK/ce_mods/lib/modules/"* | head -n 1)")
+    CE_DST="$WORK/rootfs/lib/modules/$CE_KVER"
+    mkdir -p "$CE_DST"
+    cp -a "$WORK/ce_mods/lib/modules/$CE_KVER/." "$CE_DST/"
+    if command -v depmod >/dev/null 2>&1; then
+        depmod -b "$WORK/rootfs" "$CE_KVER" 2>/dev/null || true
+    fi
+    echo "[alpine] Bundled CE4100 modules for $CE_KVER ($(du -sh "$CE_DST" | awk '{{print $1}}'))"
+fi
+
 # Configure hostname, repositories, and udhcpc script
 echo "boxee-alpine" > "$WORK/rootfs/etc/hostname"
 cat > "$WORK/rootfs/etc/hosts" << 'EOF'
@@ -362,9 +385,22 @@ for pm in /sys/bus/pci/devices/*/power/control; do
 done
 
 # Load network, Wi-Fi (BCM4319/RT5370), storage, and container modules
-for mod in af_packet e1000 ehci-pci usb-storage brcmfmac rt2800usb sdhci-pci mmc_block ext4 vfat squashfs overlay veth bridge tun; do
+for mod in af_packet e1000 ehci-pci usb-storage brcmutil brcmfmac brcmfmac-wcc rt2800usb sdhci-pci mmc_block ext4 vfat squashfs overlay veth bridge tun; do
     modprobe "$mod" 2>/dev/null || true
 done
+
+# Ensure BCM4319 (0a5c:0bdc) binds after brcmfmac-wcc registers its fwvid vendor ops
+if [ ! -d /sys/class/net/wlan0 ] && [ -d /sys/bus/usb/drivers/brcmfmac ]; then
+    for u in /sys/bus/usb/devices/*; do
+        [ -f "$u/idVendor" ] || continue
+        if [ "$(cat "$u/idVendor" 2>/dev/null)" = "0a5c" ] && [ "$(cat "$u/idProduct" 2>/dev/null)" = "0bdc" ]; then
+            IF="$(basename "$u"):1.0"
+            if [ -d "$u/$IF" ] && [ ! -e "$u/$IF/driver" ]; then
+                echo "$IF" > /sys/bus/usb/drivers/brcmfmac/bind 2>/dev/null || true
+            fi
+        fi
+    done
+fi
 
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
 
@@ -381,7 +417,18 @@ if [ -f /etc/wpa_supplicant/boxee.conf ] && [ -x /sbin/wpa_supplicant -o -x /usr
     if [ -d /sys/class/net/wlan0 ]; then
         echo "[alpine] Bringing up Wi-Fi wlan0 via $WPA_BIN..."
         ip link set wlan0 up 2>/dev/null || ifconfig wlan0 up
-        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf -f /tmp/wpa.log
+        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf -D nl80211 -f /tmp/wpa.log
+        # Wait briefly for WPA2-PSK FWSUP association before requesting DHCP
+        if command -v wpa_cli >/dev/null 2>&1; then
+            aw=0
+            while [ $aw -lt 15 ]; do
+                ST=$(wpa_cli -i wlan0 status 2>/dev/null | grep '^wpa_state=' | cut -d= -f2)
+                [ "$ST" = "COMPLETED" ] && break
+                sleep 1
+                aw=$((aw+1))
+            done
+            echo "[alpine] Wi-Fi state after ${{aw}}s: ${{ST:-unknown}}"
+        fi
         if udhcpc -n -q -t 10 -T 2 -i wlan0 -s /usr/share/udhcpc/default.script; then
             GOT_NET=1
             udhcpc -b -i wlan0 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &

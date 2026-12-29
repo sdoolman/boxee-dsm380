@@ -91,6 +91,11 @@ append_wifi_cpio() {
                 echo "network={"
                 echo "    ssid=\"$SSID\""
                 if [ -n "$PSK" ]; then
+                    echo "    key_mgmt=WPA-PSK"
+                    echo "    proto=RSN WPA"
+                    echo "    pairwise=CCMP TKIP"
+                    echo "    group=CCMP TKIP"
+                    echo "    ieee80211w=0"
                     echo "    psk=\"$PSK\""
                 else
                     echo "    key_mgmt=NONE"
@@ -138,6 +143,7 @@ echo "[kjump_boot] subarch=$(cat "$KJ/subarch") cmdline=$(cat "$KJ/cmdline")"
 
 # Free ~300 MB of contiguous RAM on physical Boxee Box before allocating kjump pages
 killall -9 Boxee BoxeeLauncher 2>/dev/null || true
+sleep 2
 sync
 echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
 

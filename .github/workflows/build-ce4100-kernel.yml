@@ -30,22 +30,47 @@ jobs:
         run: |
           sudo -E apt-get update -qq
           sudo -E apt-get install -y -qq --no-install-recommends \
-            build-essential bc bison flex libssl-dev libelf-dev \
+            build-essential bc bison flex libssl-dev libelf-dev ccache \
             device-tree-compiler gcc-multilib qemu-system-x86 cpio gzip curl xz-utils
+
+      - name: Cache Linux 6.12 LTS source tarball
+        id: cache-linux
+        uses: actions/cache@v4
+        env:
+          KVER: ${{ github.event.inputs.kernel_version || '6.12.34' }}
+        with:
+          path: /tmp/linux-cache
+          key: linux-src-${{ env.KVER }}
+
+      - name: Cache ccache objects
+        uses: actions/cache@v4
+        env:
+          KVER: ${{ github.event.inputs.kernel_version || '6.12.34' }}
+        with:
+          path: ~/.ccache
+          key: ccache-ce4100-${{ env.KVER }}-${{ hashFiles('kernel/ce4100.fragment', 'kernel/patch_ce4100.py') }}
+          restore-keys: |
+            ccache-ce4100-${{ env.KVER }}-
+            ccache-ce4100-
 
       - name: Download Linux 6.12 LTS source
         env:
           KVER: ${{ github.event.inputs.kernel_version || '6.12.34' }}
         run: |
-          echo "Downloading linux-${KVER}.tar.xz..."
-          curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KVER}.tar.xz" -o /tmp/linux.tar.xz
-          mkdir -p /tmp/linux-src
-          tar -xf /tmp/linux.tar.xz --strip-components=1 -C /tmp/linux-src
-          rm -f /tmp/linux.tar.xz
+          mkdir -p /tmp/linux-cache /tmp/linux-src
+          if [ ! -f "/tmp/linux-cache/linux-${KVER}.tar.xz" ]; then
+            echo "Downloading linux-${KVER}.tar.xz..."
+            curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KVER}.tar.xz" -o "/tmp/linux-cache/linux-${KVER}.tar.xz"
+          else
+            echo "Using cached linux-${KVER}.tar.xz"
+          fi
+          tar -xf "/tmp/linux-cache/linux-${KVER}.tar.xz" --strip-components=1 -C /tmp/linux-src
 
       - name: Configure & compile vmlinuz-ce4100 + falconfalls.dtb
         run: |
           set -euo pipefail
+          ccache --max-size=1.5G
+          ccache --zero-stats
           python3 "$GITHUB_WORKSPACE/kernel/patch_ce4100.py" /tmp/linux-src
           cd /tmp/linux-src
           make ARCH=i386 i386_defconfig
@@ -62,7 +87,8 @@ jobs:
           done
           [ "$MISSING" -eq 0 ]
 
-          make ARCH=i386 -j"$(nproc)" bzImage modules
+          make ARCH=i386 CC="ccache gcc" HOSTCC="gcc" -j"$(nproc)" bzImage modules
+          ccache --show-stats
           mkdir -p "$GITHUB_WORKSPACE/build-ce4100"
           cp arch/x86/boot/bzImage "$GITHUB_WORKSPACE/build-ce4100/vmlinuz-ce4100"
           cp .config "$GITHUB_WORKSPACE/build-ce4100/config-ce4100"
@@ -76,7 +102,7 @@ jobs:
 
       - name: Build diskless Alpine initramfs & verify vmlinuz-ce4100 in QEMU
         run: |
-          python3 alpine/build_diskless.py
+          python3 alpine/build_diskless.py --ce4100-modules build-ce4100/modules-ce4100.tar.gz
           python3 emu/run_qemu.py \
             --mode alpine \
             --kernel build-ce4100/vmlinuz-ce4100 \
@@ -97,4 +123,5 @@ jobs:
             build-ce4100/ce4100.dtb
             build-ce4100/config-ce4100
             build-ce4100/modules-ce4100.tar.gz
+            alpine/staging/initramfs-alpine.cpio.gz
             ce4100-qemu.log

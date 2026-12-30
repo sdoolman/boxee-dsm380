@@ -379,13 +379,14 @@ hostname -F /etc/hostname 2>/dev/null || hostname boxee-alpine
 echo "=== Boxee Box DSM-380 — Alpine Linux x86 (Diskless RAM Mode) ==="
 uname -a
 
-# Power optimization: enable PCI runtime PM on all devices
+# Power optimization: enable PCI runtime PM on all devices (verified live on CE4100)
 for pm in /sys/bus/pci/devices/*/power/control; do
     [ -w "$pm" ] && echo auto > "$pm" 2>/dev/null || true
 done
 
 # Load network, Wi-Fi (BCM4319/RT5370), storage, and container modules
-for mod in af_packet e1000 ehci-pci usb-storage brcmutil brcmfmac brcmfmac-wcc rt2800usb sdhci-pci mmc_block ext4 vfat squashfs overlay veth bridge tun; do
+# (On custom CE4100 kernels brcmutil/brcmfmac/brcmfmac-wcc are built in.)
+for mod in af_packet e1000 ehci-pci usb-storage rt2800usb sdhci-pci mmc_block ext4 vfat squashfs overlay veth bridge tun; do
     modprobe "$mod" 2>/dev/null || true
 done
 
@@ -417,7 +418,7 @@ if [ -f /etc/wpa_supplicant/boxee.conf ] && [ -x /sbin/wpa_supplicant -o -x /usr
     if [ -d /sys/class/net/wlan0 ]; then
         echo "[alpine] Bringing up Wi-Fi wlan0 via $WPA_BIN..."
         ip link set wlan0 up 2>/dev/null || ifconfig wlan0 up
-        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf -D nl80211 -f /tmp/wpa.log
+        "$WPA_BIN" -B -i wlan0 -c /etc/wpa_supplicant/boxee.conf -D nl80211 >/tmp/wpa.log 2>&1
         # Wait briefly for WPA2-PSK FWSUP association before requesting DHCP
         if command -v wpa_cli >/dev/null 2>&1; then
             aw=0

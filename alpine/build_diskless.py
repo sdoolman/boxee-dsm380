@@ -365,12 +365,34 @@ cat > "$WORK/rootfs/init" << 'EOF'
 #!/bin/sh
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+# Move off kernel initramfs rootfs onto a real tmpfs so pivot_root() works
+# natively for container runtimes (crun) and rootless networking (pasta).
+if [ -z "${{BOXEE_SWITCHED_ROOT:-}}" ]; then
+    mount -t proc proc /proc 2>/dev/null || true
+    if mount -t tmpfs -o size=384m,mode=0755 tmpfs /mnt 2>/dev/null; then
+        mkdir -p /mnt/proc /mnt/sys /mnt/dev /mnt/mnt
+        for entry in /*; do
+            [ "$entry" = "/proc" ] && continue
+            [ "$entry" = "/mnt" ] && continue
+            [ "$entry" = "/sys" ] && continue
+            [ "$entry" = "/dev" ] && continue
+            cp -a "$entry" /mnt/ 2>/dev/null || true
+        done
+        umount /proc 2>/dev/null || true
+        export BOXEE_SWITCHED_ROOT=1
+        exec switch_root /mnt /init "$@"
+    fi
+fi
+
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
-mkdir -p /dev/pts /dev/shm /run /tmp /mnt /sys/fs/cgroup /var/run/wpa_supplicant
+mkdir -p /dev/pts /dev/shm /dev/net /run /tmp /mnt /sys/fs/cgroup /var/run/wpa_supplicant
+chmod 1777 /dev/shm 2>/dev/null || true
+[ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200 2>/dev/null || true
+chmod 666 /dev/net/tun 2>/dev/null || true
 mount -t devpts devpts /dev/pts
-mount -t tmpfs -o size=64m tmpfs /tmp
+mount -t tmpfs -o size=256m tmpfs /tmp
 mount -t tmpfs -o size=16m tmpfs /run
 mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null || true
 

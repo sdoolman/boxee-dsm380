@@ -23,7 +23,18 @@ for f in /tmp/media/*/STOCK_BOOT /media/*/STOCK_BOOT /tmp/mnt/*/STOCK_BOOT; do
     fi
 done
 
-# 3. Verify required staged files exist on /data/alpine
+# 3. Wait briefly for stock S16boxee_wifi to finish uploading BCM4319 firmware
+#    (0a5c:bd16 bootloader -> 0a5c:0bdc operational) before warm-jumping.
+if ls /sys/bus/usb/devices/*/idProduct >/dev/null 2>&1; then
+    bw=0
+    while [ "$bw" -lt 20 ]; do
+        grep -qi '^0bdc$' /sys/bus/usb/devices/*/idProduct 2>/dev/null && break
+        sleep 1
+        bw=$((bw + 1))
+    done
+fi
+
+# 4. Verify required staged files exist on /data/alpine
 for req in vmlinuz initrd kjump.ko kjump_boot.sh; do
     if [ ! -f "$ALPINE_DIR/$req" ]; then
         echo "[autoboot] Missing $ALPINE_DIR/$req — falling back to stock Boxee OS"
@@ -31,7 +42,7 @@ for req in vmlinuz initrd kjump.ko kjump_boot.sh; do
     fi
 done
 
-# 4. Copy payload to RAM (/tmp/kjump) and warm-jump
+# 5. Copy payload to RAM (/tmp/kjump) and warm-jump
 mkdir -p "$KJ"
 cp -f "$ALPINE_DIR/vmlinuz" "$KJ/vmlinuz"
 cp -f "$ALPINE_DIR/initrd" "$KJ/initrd"
@@ -45,4 +56,4 @@ if [ -f "$ALPINE_DIR/cmdline" ]; then
 fi
 
 echo "[autoboot] Warm-jumping from stock 2.6.28 into diskless Alpine Linux..."
-exec sh "$KJ/kjump_boot.sh"
+exec sh -c 'trap "" HUP; exec sh /tmp/kjump/kjump_boot.sh' </dev/null

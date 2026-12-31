@@ -60,7 +60,7 @@ case "$MODE" in
         [ -n "$BASE_URL" ] || usage
         echo "[install] === TEST MODE (non-persistent; ramoops @ 0x05000000 + auto-reboot) ==="
         fetch_bundle "$KJ"
-        echo 'rdinit=/init lapic irqpoll no_timer_check nokaslr panic=5 reboot=k boxee_test=1 ramoops.mem_address=0x05000000 ramoops.mem_size=0x100000 ramoops.console_size=0x40000 ramoops.record_size=0x20000 ramoops.dump_oops=1' > "$KJ/cmdline"
+        echo 'rdinit=/init lapic irqpoll no_timer_check nokaslr panic=5 reboot=k boxee_test=1 memmap=1M$0x05000000 ramoops.mem_address=0x05000000 ramoops.mem_size=0x100000 ramoops.console_size=0x40000 ramoops.record_size=0x20000 ramoops.dump_oops=1' > "$KJ/cmdline"
         exec sh "$KJ/kjump_boot.sh"
         ;;
 

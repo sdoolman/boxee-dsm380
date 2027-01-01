@@ -68,10 +68,12 @@ case "$MODE" in
         [ -n "$BASE_URL" ] || usage
         echo "[install] === INSTALL MODE (standalone /data/alpine, replaces Boxee+Hacks) ==="
         fetch_bundle "$ALPINE_DIR"
-        wget -q -O "$ALPINE_DIR/autoboot.sh" "$BASE_URL/autoboot.sh"
-        wget -q -O "$ALPINE_DIR/to-alpine"   "$BASE_URL/to-alpine" 2>/dev/null || true
+        wget -q -O "$ALPINE_DIR/autoboot.sh"    "$BASE_URL/autoboot.sh"
+        wget -q -O "$ALPINE_DIR/to-alpine"      "$BASE_URL/to-alpine" 2>/dev/null || true
+        wget -q -O "$ALPINE_DIR/stock-httpd.sh" "$BASE_URL/stock-httpd.sh" 2>/dev/null || true
         chmod +x "$ALPINE_DIR/autoboot.sh" "$ALPINE_DIR/kjump_boot.sh"
         [ -f "$ALPINE_DIR/to-alpine" ] && chmod +x "$ALPINE_DIR/to-alpine"
+        [ -f "$ALPINE_DIR/stock-httpd.sh" ] && chmod +x "$ALPINE_DIR/stock-httpd.sh"
 
         if [ -d /data/hack/init.d ]; then
             cat > /data/hack/init.d/99alpine.sh << 'EOF'

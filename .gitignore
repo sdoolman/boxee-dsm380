@@ -19,6 +19,8 @@ build/
 # Alpine downloads & staging
 alpine/dl/
 alpine/staging/
+alpine/staging_*/
+dist/
 
 # OS / editor noise
 __pycache__/

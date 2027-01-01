@@ -29,7 +29,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Extract boxee.iso for QEMU emulation")
     parser.add_argument(
         "--iso",
-        default=r"C:\Users\stavd\Downloads\boxee.iso",
+        default="boxee.iso",
         help="Path to Boxee Box firmware image (boxee.iso)",
     )
     args = parser.parse_args()

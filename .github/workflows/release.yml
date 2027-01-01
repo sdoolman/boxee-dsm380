@@ -47,6 +47,8 @@ jobs:
           cp kjump/kjump_boot.sh dist/
           cp installer/install.sh dist/
           cp installer/autoboot.sh dist/
+          cp installer/to-alpine dist/
+          cp installer/stock-httpd.sh dist/
           cp alpine/staging/vmlinuz-lts dist/
           cp alpine/staging/initramfs-alpine.cpio.gz dist/
           cp alpine/staging/config-lts dist/

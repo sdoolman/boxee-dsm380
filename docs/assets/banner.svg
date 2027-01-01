@@ -41,7 +41,7 @@
     Boxee Box DSM-380
   </text>
   <text x="208" y="118" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="18" font-weight="500" fill="#4ade80">
-    Diskless Alpine Linux 3.25 · Linux 6.12 LTS · Pure Wi-Fi &amp; Podman
+    Diskless Alpine Linux 3.25 · Linux 6.12 LTS · Pure Wi-Fi &amp; Docker
   </text>
 
   <!-- Pill tags -->
@@ -53,7 +53,7 @@
     <text x="192" y="16" text-anchor="middle" fill="#cbd5e1">Mainline brcmfmac</text>
 
     <rect x="266" y="0" width="126" height="24" rx="12" fill="#1e293b" stroke="#334155"/>
-    <text x="329" y="16" text-anchor="middle" fill="#cbd5e1">Podman + pasta</text>
+    <text x="329" y="16" text-anchor="middle" fill="#cbd5e1">Docker Engine</text>
 
     <rect x="402" y="0" width="118" height="24" rx="12" fill="#1e293b" stroke="#334155"/>
     <text x="461" y="16" text-anchor="middle" fill="#cbd5e1">1-Click Web UI</text>

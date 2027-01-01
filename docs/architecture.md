@@ -18,11 +18,11 @@ Stock Boxee OS (Linux 2.6.28, vermagic "2.6.28 preempt mod_unload PENTIUM4 ")
   │
   ▼  kjump.ko: PAE NX clear -> dual-mapped CR3 -> disable PG/PAE -> flat GDT -> copy -> jmp 0x01000000
 Alpine Linux 3.25.0 x86 (Linux 6.12.34 LTS, 100% Diskless RAM Mode)
-  ├── switch_root onto real tmpfs / (384 MiB, enables native pivot_root for crun/pasta)
+  ├── switch_root onto real tmpfs / (384 MiB, enables native pivot_root for Docker/runc)
   ├── Auto-connects Wi-Fi (wlan0) and/or Ethernet (eth0) via DHCP + background ntpd
   ├── Dropbear SSH (:22) + Browser Control Panel (:2324)
-  ├── /usr/bin/to-stock [--once] (zero-NAND-write switch back to Stock OS)
-  └── Full apk + rootless Podman/crun/pasta container runtime (~565 MiB free RAM)
+  ├── /usr/bin/to-stock (zero-NAND-write switch back to Stock OS)
+  └── Full apk + standard Docker Engine (docker0 bridge + overlay2 + BPF cgroup2)
 ```
 
 ## Cross-Reboot RAM Mailbox (`0x050F0000`) & `ramoops` Reservation
@@ -50,4 +50,4 @@ All kernel patches live in [`kernel/patch_ce4100.py`](../kernel/patch_ce4100.py)
    - **Built-in (`CONFIG_BRCMUTIL=y`, `CONFIG_BRCMFMAC=y`):** Eliminates the 180s `request_module("brcmfmac-wcc")` deadlock at early boot.
 2. **CE4100 `e1000` 100 Mbps fix:** Fixes upstream `RTL_PHY_CTRL_SPD_100` (`0x200000` → `0x2000`) so `eth0` links cleanly at `100 Mbps Full Duplex`.
 3. **USB 2.0 EHCI (`CONFIG_USB_EHCI_ROOT_HUB_TT=y`, `CONFIG_USB_EHCI_TT_NEWSCHED=y`):** Enables the CE4100 TDI integrated root-hub transaction translator so all internal USB devices enumerate cleanly (`1a40:0101` hub, `1915:20d9` RF remote, `058f:6366` SD reader, `0a5c:0bdc` BCM4319 Wi-Fi).
-4. **BPF cgroup2 (`CONFIG_BPF=y`, `CONFIG_BPF_SYSCALL=y`, `CONFIG_CGROUP_BPF=y`):** Enables native `crun` / Podman cgroup2 support without `--cgroups=disabled`.
+4. **Docker Engine & BPF cgroup2 (`CONFIG_BPF_SYSCALL=y`, `CONFIG_CGROUP_BPF=y`, `CONFIG_NFT_FIB_*=y`, `CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y`, `CONFIG_BRIDGE_NETFILTER=y`):** Enables standard rootful Docker with `docker0` bridge NAT and full cgroup2 support out of the box.

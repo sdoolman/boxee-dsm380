@@ -1,41 +1,24 @@
-# Running Network-Isolated Containers (Podman + `pasta`)
+# Running Containers (Docker)
 
-Alpine `3.25` (`i686`) on the Boxee Box boots via `switch_root` onto a real `tmpfs /` (`384 MiB`), with `/tmp` (`256 MiB`), `/dev/shm` (`1777`), `/dev/net/tun` (`666`), `overlay`, `veth`, `bridge`, `cgroup2`, and `CONFIG_BPF_SYSCALL=y` + `CONFIG_CGROUP_BPF=y` all ready out of the box.
+Alpine `3.25` (`i686`) on the Boxee Box boots via `switch_root` onto a real `tmpfs /` (`384 MiB`), with `/tmp` (`256 MiB`), `overlay2`, `veth`, `bridge`, `cgroup2`, BPF cgroup2 (`CONFIG_BPF_SYSCALL=y`, `CONFIG_CGROUP_BPF=y`), and full `nftables` / `iptables` NAT support built into the CE4100 Linux `6.12.34` kernel.
 
-## Rootless Network-Isolated Containers (`--network=pasta`)
+That means **standard Docker Engine** works out of the box with full `docker0` bridge network isolation (`172.17.0.0/16`), outbound NAT, and `-p` port forwarding — no `--network=host`, no rootless `subuid`/`subgid` boilerplate, and no `--cgroups=disabled`.
 
-On `i686` Podman `6.2.1`:
-- `netavark` hits a 32-bit `netlink-packet-route` bug (`Invalid IFLA_MAP value ... Expected at least 32 bytes, received 28 bytes`).
-- `slirp4netns` was removed in Podman `6.2.1`.
-- **`--network=pasta`** (`passt`) provides full isolated network namespaces, outbound NAT, and port forwarding without `--network=host` and without any `crun --no-pivot` wrapper.
+## Quickstart (3 Commands in RAM)
 
 ```sh
-# 1. Install container stack in RAM (clock auto-syncs via ntpd on boot)
-apk update && apk add --no-cache crun podman passt
+# 1. Install Docker Engine & nftables (clock auto-syncs via ntpd on boot)
+apk update && apk add --no-cache docker nftables
 
-# 2. Configure rootless user (boxee)
-adduser -D -s /bin/sh boxee
-echo 'boxee:100000:65536' > /etc/subuid
-echo 'boxee:100000:65536' > /etc/subgid
-mkdir -p /tmp/pod-u/home /tmp/pod-u/store /tmp/pod-u/run
-chown -R boxee:boxee /tmp/pod-u
-chmod 4755 /usr/bin/newuidmap /usr/bin/newgidmap
+# 2. Start dockerd storing layers in RAM (/tmp/docker)
+mkdir -p /tmp/docker
+dockerd --data-root /tmp/docker --storage-driver overlay2 >/tmp/dockerd.log 2>&1 &
 
-# 3. Run an isolated container with its own netns via pasta
-su -s /bin/sh boxee -c '
-export HOME=/tmp/pod-u/home XDG_RUNTIME_DIR=/tmp/pod-u/run
-podman --root /tmp/pod-u/store --runroot /tmp/pod-u/run --storage-driver overlay \
-    run --rm --cgroups=disabled --network=pasta docker.io/library/alpine:latest \
-    sh -c "ip addr; wget -qO- http://1.1.1.1/cdn-cgi/trace | head -n 4"
-'
+# 3. Run a standard bridge-isolated container
+docker run --rm alpine:latest sh -c 'ip -4 addr; wget -qO- http://1.1.1.1/cdn-cgi/trace | head -n 4'
 ```
 
-## Rootful BPF cgroup2
-
-With `CONFIG_BPF_SYSCALL=y` and `CONFIG_CGROUP_BPF=y` enabled in `kernel/ce4100.fragment`, rootful Podman runs with full cgroup2 support (no `--cgroups=disabled` required):
-
-```sh
-podman --root /tmp/pod-r/store --runroot /tmp/pod-r/run --storage-driver overlay \
-    run --rm --network=none docker.io/library/alpine:latest \
-    sh -c "uname -r; cat /proc/self/cgroup"
-```
+## Notes
+- **Available RAM:** With `dockerd` running and `alpine:latest` pulled in `/tmp/docker`, ~`285 MiB` of RAM remains available.
+- **Persistent storage:** To avoid using RAM for larger images/volumes, mount a USB flash drive or SD card and point `--data-root /mnt/usb/docker` at it.
+- **Architecture:** Containers must support 32-bit `linux/386` (`i686`) images (e.g., `alpine`, `busybox`, `nginx`, `python`, `debian`, `redis`).

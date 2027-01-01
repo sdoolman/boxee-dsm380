@@ -16,7 +16,7 @@ Instead of fighting rev-2 ("hatung") CEFDK boot signatures, this project warm-ju
 
 - **Zero NAND risk:** Alpine runs 100% in RAM (`tmpfs /`, ~565 MiB free) and never mounts or writes to internal NAND flash.
 - **Internal Wi-Fi works out of the box:** Built-in Broadcom BCM4319 (`0a5c:0bdc`) runs natively on patched mainline `brcmfmac` (zero out-of-tree `dhd.ko`). Wired `eth0` (`100 Mbps Full Duplex`) and USB 2.0 EHCI also work natively.
-- **Network-isolated containers:** Full `tmpfs /` via `switch_root`, BPF cgroup2, and rootless **Podman + `crun` + `--network=pasta`** (no `--network=host`).
+- **Network-isolated containers:** Full `tmpfs /` via `switch_root`, BPF cgroup2, and standard **Docker Engine** with `docker0` bridge isolation (`172.17.0.0/16`, no `--network=host`).
 - **One-click OS switching:** Switch between Alpine and Stock Boxee OS from any browser at **`http://<box-ip>:2324/`** — or via `to-stock`, `to-stock --once`, and `to-alpine` — with **no USB drives** and full cold-reset persistence.
 - **Auto-NTP & Power Management:** Background `ntpd` syncs the clock on boot (so `apk` / TLS works immediately), and PCI runtime PM (`power/control=auto`) lowers idle draw.
 
@@ -49,7 +49,7 @@ Open **`http://<box-ip>:2324/`** in any browser (works in **both** Alpine and St
 | Guide | What's Inside |
 |---|---|
 | **[Architecture & Kernel Patches](docs/architecture.md)** | Boot flow, `kjump.ko` warm-jump mechanics, `0x050F0000` cross-reboot RAM mailbox, `memmap` `ramoops` reservation, and Linux 6.12 CE4100 patches (`brcmfmac`, `e1000`, EHCI TT). |
-| **[Running Containers (Podman + `pasta`)](docs/containers.md)** | Rootless network-isolated Podman containers on `i686` Alpine in RAM, BPF cgroup2, and `switch_root` / `pivot_root` details. |
+| **[Running Containers (Docker)](docs/containers.md)** | Standard bridge-isolated Docker Engine in RAM (`docker0` NAT, `-p` port forwarding, `overlay2`, BPF cgroup2). |
 | **[Hardware, Persistence & Stock Firmware Bugs](docs/hardware-and-stock-bugs.md)** | Persistence model, proven root cause of Stock's `U69boxee_vid` headless hang, `Stage4Verifier` RSA-2048 signature chain, and Stock Wireless DHCP fix. |
 | **[Building & QEMU Verification](docs/building-and-qemu.md)** | Building `initramfs`, `kjump.ko`, and the CE4100 Linux 6.12 kernel, plus offline QEMU testing. |
 

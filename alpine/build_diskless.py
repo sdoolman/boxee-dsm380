@@ -360,10 +360,80 @@ esac
 EOF
 chmod +x "$WORK/rootfs/usr/share/udhcpc/default.script"
 
+# Front Boxee LED controller via PIC microcontroller on /dev/ttyS1 (9600 8N1)
+mkdir -p "$WORK/rootfs/usr/bin"
+cat > "$WORK/rootfs/usr/bin/boxee-led" << 'EOF'
+#!/bin/sh
+# Usage: boxee-led green|yellow|red|off
+DEV=/dev/ttyS1
+[ -c "$DEV" ] || exit 0
+stty -F "$DEV" 9600 -brkint -icrnl -imaxbel -opost -onlcr -isig -icanon -iexten -echo 2>/dev/null || true
+case "${{1:-green}}" in
+    green)
+        printf '\252\00650010051' > "$DEV" 2>/dev/null || true
+        usleep 80000 2>/dev/null || true
+        printf '\252\006500264B6' > "$DEV" 2>/dev/null || true
+        ;;
+    yellow|amber)
+        printf '\252\006500364B7' > "$DEV" 2>/dev/null || true
+        ;;
+    red)
+        printf '\252\00650020052' > "$DEV" 2>/dev/null || true
+        usleep 80000 2>/dev/null || true
+        printf '\252\006500164B5' > "$DEV" 2>/dev/null || true
+        ;;
+    off)
+        printf '\252\00650030053' > "$DEV" 2>/dev/null || true
+        ;;
+esac
+EOF
+chmod +x "$WORK/rootfs/usr/bin/boxee-led"
+
+# Minimal browser HTTP control panel on port 2324 (served via busybox nc -ll -p 2324 -e)
+cat > "$WORK/rootfs/usr/bin/boxee-httpd" << 'EOF'
+#!/bin/sh
+read -r METHOD REQPATH PROTO || exit 0
+REQPATH=$(printf '%s' "$REQPATH" | tr -d '\r')
+METHOD=$(printf '%s' "$METHOD" | tr -d '\r')
+while IFS= read -r HDR; do
+    HDR=$(printf '%s' "$HDR" | tr -d '\r')
+    [ -z "$HDR" ] && break
+done
+
+send_resp() {{
+    CTYPE="$1"
+    BODY="$2"
+    LEN=$(printf '%s' "$BODY" | wc -c)
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "$CTYPE" "$LEN" "$BODY"
+}}
+
+case "$METHOD $REQPATH" in
+    "GET /status")
+        UP=$(uptime | sed 's/^ *//')
+        send_resp "text/plain; charset=utf-8" "$(printf 'os=alpine\nkernel=%s\nuptime=%s\n' "$(uname -r)" "$UP")"
+        ;;
+    "POST /stock-once")
+        send_resp "text/html; charset=utf-8" '<!doctype html><html><head><meta charset=utf-8><meta http-equiv=refresh content="45;url=/"><title>Boxee Switch</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:48px auto;padding:0 16px;text-align:center}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#ca8a04;color:#111;font-weight:700}}</style></head><body><span class=badge>SWITCHING</span><h2>Booting Stock Boxee OS (One-Shot)...</h2><p>LED is yellow during transition. Page refreshes in 45s.</p></body></html>'
+        nohup sh -c 'sleep 1; /usr/bin/to-stock --once' </dev/null >/dev/null 2>&1 &
+        ;;
+    "POST /stock")
+        send_resp "text/html; charset=utf-8" '<!doctype html><html><head><meta charset=utf-8><meta http-equiv=refresh content="45;url=/"><title>Boxee Switch</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:48px auto;padding:0 16px;text-align:center}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#ca8a04;color:#111;font-weight:700}}</style></head><body><span class=badge>SWITCHING</span><h2>Booting Stock Boxee OS (Persistent)...</h2><p>LED is yellow during transition. Page refreshes in 45s.</p></body></html>'
+        nohup sh -c 'sleep 1; /usr/bin/to-stock' </dev/null >/dev/null 2>&1 &
+        ;;
+    *)
+        UP=$(uptime | sed 's/^ *//')
+        MEM=$(free -m | awk '/^Mem:/{{print $7 " MiB avail / " $2 " MiB"}}')
+        KVER=$(uname -r)
+        HTML="<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Boxee Box — Alpine</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:36px auto;padding:0 16px}}h1{{font-size:1.4rem;margin:8px 0}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#16a34a;color:#fff;font-weight:700;font-size:.85rem}}.card{{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:12px;padding:18px;margin:16px 0}}button{{width:100%;padding:12px;margin:8px 0;border:0;border-radius:8px;font-size:1rem;font-weight:600;cursor:pointer}}.once{{background:#eab308;color:#111}}.perm{{background:#3f3f46;color:#fff}}.meta{{color:#a1a1aa;font-size:.9rem;line-height:1.5}}</style></head><body><span class=badge>ALPINE LINUX</span><h1>Boxee Box DSM-380</h1><div class=card><div class=meta>Kernel: $KVER<br>RAM: $MEM<br>Uptime: $UP</div></div><div class=card><form method=POST action=/stock-once><button class=once type=submit>Switch to Stock OS (One-Shot)</button></form><form method=POST action=/stock><button class=perm type=submit>Switch to Stock OS (Persistent)</button></form></div></body></html>"
+        send_resp "text/html; charset=utf-8" "$HTML"
+        ;;
+esac
+EOF
+chmod +x "$WORK/rootfs/usr/bin/boxee-httpd"
+
 # Cross-reboot RAM mailbox helper (0x050F0000 = 4 KiB slot inside memmap=1M$0x05000000,
 # well above 1 MiB so CEFDK warm-reboot does not zero it, and above ramoops 0x05000000..0x0507ffff).
 # Installed in /usr/bin so it is in Dropbear's default non-interactive SSH PATH.
-mkdir -p "$WORK/rootfs/usr/bin"
 cat > "$WORK/rootfs/usr/bin/to-stock" << 'EOF'
 #!/bin/sh
 # Switch Boxee Box DSM-380 from Alpine Linux back to Stock Boxee OS via the
@@ -426,6 +496,7 @@ else
 fi
 
 if [ "$DO_REBOOT" -eq 1 ]; then
+    /usr/bin/boxee-led yellow 2>/dev/null || true
     # Wake any runtime-suspended PCI devices before warm reboot so stock 2.6.28
     # brings up eth1 (Wi-Fi) and eth0 cleanly.
     for pm in /sys/bus/pci/devices/*/power/control; do
@@ -619,6 +690,15 @@ if [ -x /usr/sbin/dropbear ]; then
     /usr/sbin/dropbear -R -p 22
     echo "[alpine] Dropbear SSH listening on port 22 (default: root / boxee)"
 fi
+
+# Start browser HTTP control panel on port 2324
+if [ -x /usr/bin/boxee-httpd ]; then
+    nc -ll -p 2324 -e /usr/bin/boxee-httpd >/dev/null 2>&1 &
+    echo "[alpine] HTTP control panel listening on port 2324"
+fi
+
+# Signal healthy Alpine ready state via green front LED
+/usr/bin/boxee-led green 2>/dev/null || true
 
 echo "ALPINE_DISKLESS_READY"
 while true; do

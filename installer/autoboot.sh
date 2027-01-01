@@ -77,4 +77,9 @@ if [ -f "$ALPINE_DIR/cmdline" ]; then
 fi
 
 echo "[autoboot] Warm-jumping from stock 2.6.28 into diskless Alpine Linux..."
+# Signal jump phase via yellow front LED on PIC (/dev/ttyS1)
+if [ -c /dev/ttyS1 ]; then
+    stty -F /dev/ttyS1 9600 -brkint -icrnl -imaxbel -opost -onlcr -isig -icanon -iexten -echo 2>/dev/null || true
+    printf '\252\006500364B7' > /dev/ttyS1 2>/dev/null || true
+fi
 exec sh -c 'trap "" HUP; exec sh /tmp/kjump/kjump_boot.sh' </dev/null

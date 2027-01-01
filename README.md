@@ -53,6 +53,12 @@ It uses a **Hybrid RAM Mailbox → Stock NAND** handoff:
 | **Alpine** | `to-stock --status` | Prints the current 16-byte value at `0x050F0000`. | — |
 | **Stock** | `to-alpine` | Removes `/data/alpine/DISABLE`, clears any stale mailbox token, and warm-jumps immediately into Alpine. | **Yes** (cold boots auto-launch Alpine) |
 
+### Browser Control Panel & Front LED Status
+- **Web UI (`http://<box-ip>:2324/`):** Runs automatically in **both** Alpine and Stock OS (pure BusyBox HTTP, zero extra packages) with one-click buttons for `Switch to Stock (One-Shot)`, `Switch to Stock (Persistent)`, and `Jump to Alpine`, plus a plain-text `GET /status` endpoint.
+- **Front Boxee LED (`/dev/ttyS1` PIC):**
+  - **Green** — healthy running state (`boxee-led green` at end of Alpine `/init`).
+  - **Yellow** — jump / OS transition in progress (`to-stock`, `autoboot.sh`).
+
 > **Tip:** Configure your Wi-Fi network in stock Boxee OS (UI or `/data/etc/boxeehal.conf`) so both Stock OS and Alpine are reachable over Wi-Fi without ever plugging in Ethernet.
 >
 > **Headless Operation Note:** Alpine Linux itself has zero HDMI dependency (you can unplug HDMI once Alpine is running). However, stock `BoxeeHal` (`2.6.28`) waits for an HDMI EDID during boot before initializing networking and `smbd.config` → `boot.sh`. For unattended cold/warm boots with no TV/monitor attached, plug in a cheap passive **HDMI dummy plug (EDID emulator)**.

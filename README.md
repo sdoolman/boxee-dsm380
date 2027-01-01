@@ -37,11 +37,10 @@ sh install.sh uninstall
 ### 2. Switch Between Alpine and Stock OS
 Open **`http://<box-ip>:2324/`** in any browser (works in **both** Alpine and Stock OS, with a live wait spinner and auto-reload), or use the CLI:
 
-| Where | Command | Behavior | Survives Cold Reset? |
-|---|---|---|---|
-| **Alpine** | `to-stock` | Persistent switch to Stock OS | **Yes** |
-| **Alpine** | `to-stock --once` | One-shot switch (next reboot returns to Alpine) | **No** |
-| **Stock** | `to-alpine` | Immediate warm-jump back to Alpine | **Yes** |
+| Where | Command | Behavior |
+|---|---|---|
+| **Alpine** | `to-stock` | Switches to Stock Boxee OS (stays in Stock until you jump back) |
+| **Stock** | `to-alpine` | Immediately warm-jumps back into Alpine Linux |
 
 > **Headless Cabinet Note:** Alpine itself has zero HDMI dependency (you can unplug HDMI once Alpine is running). However, a bug in Stock `2.6.28`'s read-only init (`U69boxee_vid`) stalls cold boots until an HDMI EDID responds. For unattended cold-boot recovery with no TV attached, plug in a **\$2–\$3 passive HDMI dummy plug** — see [Hardware & Stock Firmware Bugs](docs/hardware-and-stock-bugs.md) for the full root-cause analysis.
 

@@ -2,10 +2,10 @@
 # Minimal browser HTTP control panel for Stock Boxee OS on port 2324
 # Invoked via: (while true; do nc -l -p 2324 -e /data/alpine/stock-httpd.sh 2>/dev/null; sleep 1; done) &
 
-read METHOD REQPATH PROTO || exit 0
+read -r METHOD REQPATH PROTO || exit 0
 REQPATH=$(printf '%s' "$REQPATH" | tr -d '\r')
 METHOD=$(printf '%s' "$METHOD" | tr -d '\r')
-while IFS= read HDR; do
+while IFS= read -r HDR; do
     HDR=$(printf '%s' "$HDR" | tr -d '\r')
     [ -z "$HDR" ] && break
 done

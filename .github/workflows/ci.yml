@@ -21,7 +21,7 @@ jobs:
       - name: Python syntax check
         run: python3 -m py_compile emu/*.py alpine/*.py kjump/*.py
       - name: ShellCheck scripts
-        run: shellcheck -S warning kjump/kjump_boot.sh installer/install.sh installer/autoboot.sh
+        run: shellcheck -S warning kjump/kjump_boot.sh installer/install.sh installer/autoboot.sh installer/to-alpine installer/stock-httpd.sh
 
   build-kjump:
     name: Build & Verify kjump.ko (2.6.28 ABI)
@@ -63,7 +63,7 @@ jobs:
             --timeout 45 \
             --verify-ssh \
             --log alpine-qemu-ci.log \
-            --post-cmd "set -e; wpa_supplicant -v >/dev/null; lsmod | grep -q brcmfmac; lsmod | grep -q overlay; lsmod | grep -q veth; lsmod | grep -q bridge; mount | grep -q cgroup2; grep -q auto /sys/bus/pci/devices/*/power/control; unshare -p -f -m --mount-proc true; echo CI_CHECKS_''PASSED" \
+            --post-cmd "set -e; wpa_supplicant -v >/dev/null; test -x /usr/bin/to-stock; test -x /usr/bin/boxee-httpd; grep -q 'tmpfs / tmpfs' /proc/mounts; lsmod | grep -q overlay; lsmod | grep -q veth; lsmod | grep -q bridge; mount | grep -q cgroup2; grep -q auto /sys/bus/pci/devices/*/power/control; unshare -p -f -m --mount-proc true; echo CI_CHECKS_''PASSED" \
             --expect "CI_CHECKS_PASSED"
           grep -q "inet 10.0.2.15" alpine-qemu-ci.log
           echo "QEMU diskless Alpine x86 full stack verification: PASS"

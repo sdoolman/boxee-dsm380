@@ -1,4 +1,12 @@
-# Boxee Box DSM-380 — Diskless Alpine Linux (`x86`)
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Boxee Box DSM-380 — Diskless Alpine Linux" width="100%"/>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sdoolman/boxee-dsm380/actions/workflows/ci.yml"><img src="https://github.com/sdoolman/boxee-dsm380/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
+  <a href="https://github.com/sdoolman/boxee-dsm380/releases/latest"><img src="https://img.shields.io/github/v/release/sdoolman/boxee-dsm380" alt="Latest Release"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License"/></a>
+</p>
 
 Turn a 2010 **D-Link Boxee Box (DSM-380)** (Intel Atom CE4110, 1 GB DDR3 RAM) into a modern, low-power **Alpine Linux 3.25 (`Linux 6.12.34 LTS`)** micro-server and container host — **without flashing NAND, without buying a Wi-Fi dongle, and without losing Stock Boxee OS**.
 
@@ -45,3 +53,13 @@ Open **`http://<box-ip>:2324/`** in any browser (works in **both** Alpine and St
 | **[Running Containers (Podman + `pasta`)](docs/containers.md)** | Rootless network-isolated Podman containers on `i686` Alpine in RAM, BPF cgroup2, and `switch_root` / `pivot_root` details. |
 | **[Hardware, Persistence & Stock Firmware Bugs](docs/hardware-and-stock-bugs.md)** | Persistence model, proven root cause of Stock's `U69boxee_vid` headless hang, `Stage4Verifier` RSA-2048 signature chain, and Stock Wireless DHCP fix. |
 | **[Building & QEMU Verification](docs/building-and-qemu.md)** | Building `initramfs`, `kjump.ko`, and the CE4100 Linux 6.12 kernel, plus offline QEMU testing. |
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request (QEMU-first testing, ShellCheck, and zero Linux 6.12 NAND writes).
+
+## License
+
+Licensed under the [MIT License](LICENSE). Kernel patches in `kernel/` and the `kjump/` Linux kernel module are GPL-2.0-compatible.
+
+*Unofficial community project — not affiliated with D-Link, Boxee, or Samsung.*

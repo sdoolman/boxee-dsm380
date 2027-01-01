@@ -557,6 +557,11 @@ if [ -d /sys/class/net/eth0 ]; then
     ip -4 addr show eth0 2>/dev/null || ifconfig eth0
 fi
 
+# Sync system clock in background (DSM-380 has no RTC battery, so TLS/apk needs NTP)
+if [ "$GOT_NET" -eq 1 ] && command -v ntpd >/dev/null 2>&1; then
+    ntpd -n -q -p pool.ntp.org >/dev/null 2>&1 &
+fi
+
 # Diagnostic dump + auto-reboot back to stock OS if test mode failed to get network
 if grep -q "boxee_test=1" /proc/cmdline; then
     {{

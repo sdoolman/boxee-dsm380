@@ -12,6 +12,7 @@ Instead of flashing NAND or fighting rev-2 ("hatung") CEFDK kernel signatures, t
 - **USB 2.0 EHCI:** Full enumeration via `CONFIG_USB_EHCI_ROOT_HUB_TT=y` (internal hub, Boxee RF Remote `1915:20d9`, Alcor SD reader `058f:6366`, BCM4319 Wi-Fi `0a5c:0bdc`).
 - **Power Management:** PCI runtime PM (`power/control=auto`) enabled across all CE4100 PCI devices at boot.
 - **Flight Recorder:** `ramoops` at `0x05000000` (`1 MiB`), cleanly reserved via `memmap=1M$0x05000000`.
+- **Clock Sync:** Automatic background `ntpd` on boot in `/init` (DSM-380 has no RTC battery, so `apk` / TLS works out of the box).
 - **Containers:** Real `tmpfs /` via `switch_root` (`384 MiB`), native `pivot_root()`, BPF cgroup2, and rootless **Podman + `crun` + `--network=pasta`** isolated networking (no `--network=host`).
 
 ## Architecture
@@ -53,20 +54,42 @@ It uses a **Hybrid RAM Mailbox → Stock NAND** handoff:
 | **Alpine** | `to-stock --status` | Prints the current 16-byte value at `0x050F0000`. | — |
 | **Stock** | `to-alpine` | Removes `/data/alpine/DISABLE`, clears any stale mailbox token, and warm-jumps immediately into Alpine. | **Yes** (cold boots auto-launch Alpine) |
 
-### Browser Control Panel
-- **Web UI (`http://<box-ip>:2324/`):** Runs automatically in **both** Alpine and Stock OS (pure BusyBox HTTP, zero extra packages) with one-click buttons for `Switch to Stock (One-Shot)`, `Switch to Stock (Persistent)`, and `Jump to Alpine`, plus a plain-text `GET /status` endpoint.
+### Browser Control Panel (`http://<box-ip>:2324/`)
+- Runs automatically in **both** Alpine and Stock OS (pure BusyBox HTTP, zero extra packages) on port `2324`.
+- **Alpine view:** Shows kernel, available RAM, and uptime with one-click buttons for **Switch to Stock OS (One-Shot)** (`POST /stock-once`) and **Switch to Stock OS (Persistent)** (`POST /stock`).
+- **Stock view:** Shows `DISABLE` state with a one-click **Jump to Alpine Linux** (`POST /alpine`) button.
+- **Switching UX:** Displays an animated wait spinner and polls `GET /status` (`os=alpine` / `os=stock`) to auto-reload the moment the target OS comes online.
 
-> **Tip:** Configure your Wi-Fi network in stock Boxee OS (UI or `/data/etc/boxeehal.conf`) so both Stock OS and Alpine are reachable over Wi-Fi without ever plugging in Ethernet.
->
-> **Headless Operation Note:** Alpine Linux itself has zero HDMI dependency (you can unplug HDMI once Alpine is running). However, stock `BoxeeHal` (`2.6.28`) waits for an HDMI EDID during boot before initializing networking and `smbd.config` → `boot.sh`. For unattended cold/warm boots with no TV/monitor attached, plug in a cheap passive **HDMI dummy plug (EDID emulator)**.
+## Persistence, Stock Firmware Bugs & Headless Caveats
+
+### Persistence Model
+- **Alpine runs 100% disklessly in RAM (`tmpfs /`):** Linux `6.12` never mounts or writes to the internal CE4100 NAND flash (`8086:0701`, Intel Spectra FTL), eliminating any risk of NAND corruption or bricking. Pulling power cannot corrupt Alpine.
+- **OS selection persists across cold resets safely:** `to-stock` hands off a token via reserved RAM (`0x050F0000`) to Stock `2.6.28`, which writes `/data/alpine/DISABLE` using its own native NAND driver. `to-alpine` removes `/data/alpine/DISABLE` before jumping.
+- **Optional Alpine state persistence:** Place a standard `boxee.apkovl.tar.gz` on any attached USB/SD drive to auto-apply configs on boot.
+
+### Stock Firmware Bug #1 — Headless Boot Hang (`U69boxee_vid`)
+Alpine Linux itself has **zero HDMI dependency** (you can unplug HDMI once Alpine is running and it stays online indefinitely). However, during Stock `2.6.28`'s handoff on cold/warm boot, **headless boot hangs indefinitely unless an HDMI EDID is present**:
+- **Root cause (proven via boot process timestamps):** `/etc/rc3.d/U69boxee_vid` runs `/opt/boxee/set_preferred_tvmode.sh` synchronously **before** `U80dbus`, `U91oem` (which mounts `/data`), `U94boxeehal`, `U97smbd`, and `U99boxee`. Because `/data` isn't mounted yet, `get_boxee_resolution.sh` fails and falls back to `get_hdmi_native` in a `while :` loop:
+  ```sh
+  /opt/boxee/get_hdmi_native > /tmp/hdmi_native_resolutions.xml
+  if [ $? != "0" ]; then
+    return $?   # BUG: $? is the exit status of `[` (0), not get_hdmi_native (1)!
+  fi
+  ```
+  Without HDMI, `get_hdmi_native` returns `1` (`EDID can not be read`), `return $?` returns `0` instead of `1`, and `while :` never hits its `break` condition — stalling all subsequent init scripts until an HDMI sink responds over I2C `0x50`.
+- **Why it cannot be patched on NAND:** Inspected `/dev/ram0` → `/sbin/init`: the Boxee Box enforces a full hardware-rooted signature chain (`Silicon ROM → CEFDK → kernel.1 + /dev/ram0 → /sbin/Stage4Verifier` OpenSSL RSA-SHA256 against NAND block 70 → `dlink_boxee_runtime.img`). Modifying even 1 byte of the stock rootfs fails `Stage4Verifier` and halts boot in an infinite LED-blink loop.
+- **Workaround:** For unattended cold/warm boots in a closed cabinet with no TV attached, plug a cheap **\$2–\$3 passive HDMI dummy plug (EDID emulator)** into the HDMI port.
+
+### Stock Firmware Bug #2 — Wireless DHCP & `/data/etc/hostname`
+- Stock's `/opt/boxee/hal/scripts/dynamic_net_config` invokes `udhcpc ... --hostname=$(cat /data/etc/hostname)` with only 2 retries. If `/data/etc/hostname` contains spaces/semicolons (e.g. from a hostname command-injection string), `udhcpc` fails and leaves `eth1` at `0.0.0.0`.
+- Keep `/data/etc/hostname` clean (`boxeebox`), run the boot hook from `smbd.config` (`boxeebox;sh /data/alpine/boot.sh`), and include a persistent `udhcpc -b -i eth1` fallback in `boot.sh` so **both** Stock OS and Alpine run 100% DHCP over Wi-Fi with zero static-IP lock-in.
 
 ## Running Network-Isolated Containers (Podman + `pasta`)
 
 On `i686` Alpine 3.25 (`Podman 6.2.1` + `crun` + `passt`), rootless `--network=pasta` provides full network namespace isolation and outbound connectivity without `--network=host`:
 
 ```sh
-# 1. Sync clock (Boxee Box has no RTC battery) and install container stack in RAM
-ntpd -n -q -p pool.ntp.org
+# 1. Install container stack in RAM (clock auto-syncs via ntpd on boot)
 apk update && apk add --no-cache crun podman passt
 
 # 2. Configure rootless user (boxee)

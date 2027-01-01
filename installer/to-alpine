@@ -1,0 +1,16 @@
+#!/bin/sh
+# to-alpine — Switch Stock Boxee OS back to diskless Alpine Linux (persistent across cold resets).
+# Removes /data/alpine/DISABLE, clears any stale RAM mailbox token, and warm-jumps immediately.
+
+ALPINE_DIR=/data/alpine
+MAILBOX_BLK=20720  # 0x050F0000
+
+rm -f "$ALPINE_DIR/DISABLE"
+if [ -c /dev/mem ]; then
+    printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' \
+        | dd of=/dev/mem bs=4096 seek=$MAILBOX_BLK count=1 conv=notrunc 2>/dev/null || true
+fi
+sync
+
+echo "[to-alpine] Cleared DISABLE flag — launching diskless Alpine Linux..."
+sh -c 'trap "" HUP; exec sh /data/alpine/autoboot.sh >/tmp/autoboot.log 2>&1' </dev/null &

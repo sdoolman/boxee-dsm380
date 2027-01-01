@@ -360,6 +360,84 @@ esac
 EOF
 chmod +x "$WORK/rootfs/usr/share/udhcpc/default.script"
 
+# Cross-reboot RAM mailbox helper (0x050F0000 = 4 KiB slot inside memmap=1M$0x05000000,
+# well above 1 MiB so CEFDK warm-reboot does not zero it, and above ramoops 0x05000000..0x0507ffff).
+# Installed in /usr/bin so it is in Dropbear's default non-interactive SSH PATH.
+mkdir -p "$WORK/rootfs/usr/bin"
+cat > "$WORK/rootfs/usr/bin/to-stock" << 'EOF'
+#!/bin/sh
+# Switch Boxee Box DSM-380 from Alpine Linux back to Stock Boxee OS via the
+# reserved cross-reboot RAM mailbox at physical address 0x050F0000.
+# Zero NAND writes from Linux 6.12 — stock 2.6.28 persists /data/alpine/DISABLE
+# using its own native NAND driver when BOXEE_STOCK_PERM is received.
+#
+# Usage:
+#   to-stock              Persistent switch to stock OS (survives cold resets)
+#   to-stock --once       One-shot switch to stock OS (next reboot returns to Alpine)
+#   to-stock --status     Read current 16-byte RAM mailbox value
+#   to-stock --no-reboot  Write mailbox token without rebooting (for testing)
+set -e
+trap "" HUP
+
+MAILBOX_BLK=20720  # 20720 * 4096 = 84869120 = 0x050F0000
+TOKEN="BOXEE_STOCK_PERM"
+DO_REBOOT=1
+
+for arg in "$@"; do
+    case "$arg" in
+        --once|-1)
+            TOKEN="BOXEE_STOCK_ONCE"
+            ;;
+        --no-reboot|--dry-run)
+            DO_REBOOT=0
+            ;;
+        --status)
+            VAL=$(dd if=/dev/mem bs=4096 skip=$MAILBOX_BLK count=1 2>/dev/null | head -c 16 | tr -cd 'A-Za-z0-9_')
+            echo "mailbox@0x050F0000=${{VAL:-<empty>}}"
+            exit 0
+            ;;
+        -h|--help)
+            sed -n '2,12p' "$0" | sed 's/^#//'
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg (use --once, --status, or --help)" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [ ! -c /dev/mem ]; then
+    echo "ERROR: /dev/mem not available" >&2
+    exit 1
+fi
+
+printf '%s' "$TOKEN" | dd of=/dev/mem bs=4096 seek=$MAILBOX_BLK count=1 conv=notrunc 2>/dev/null
+CHECK=$(dd if=/dev/mem bs=4096 skip=$MAILBOX_BLK count=1 2>/dev/null | head -c 16 | tr -cd 'A-Za-z0-9_')
+if [ "$CHECK" != "$TOKEN" ]; then
+    echo "ERROR: RAM mailbox verify failed (got '$CHECK', expected '$TOKEN')" >&2
+    exit 1
+fi
+
+if [ "$TOKEN" = "BOXEE_STOCK_ONCE" ]; then
+    echo "[to-stock] Armed one-shot boot to Stock Boxee OS (next reboot returns to Alpine)."
+else
+    echo "[to-stock] Armed persistent boot to Stock Boxee OS (survives cold resets)."
+fi
+
+if [ "$DO_REBOOT" -eq 1 ]; then
+    # Wake any runtime-suspended PCI devices before warm reboot so stock 2.6.28
+    # brings up eth1 (Wi-Fi) and eth0 cleanly.
+    for pm in /sys/bus/pci/devices/*/power/control; do
+        [ -w "$pm" ] && echo on > "$pm" 2>/dev/null || true
+    done
+    sync
+    echo "[to-stock] Rebooting into Stock Boxee OS..."
+    reboot -f
+fi
+EOF
+chmod +x "$WORK/rootfs/usr/bin/to-stock"
+
 # Diskless /init
 cat > "$WORK/rootfs/init" << 'EOF'
 #!/bin/sh

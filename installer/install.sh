@@ -60,7 +60,7 @@ case "$MODE" in
         [ -n "$BASE_URL" ] || usage
         echo "[install] === TEST MODE (non-persistent; ramoops @ 0x05000000 + auto-reboot) ==="
         fetch_bundle "$KJ"
-        echo 'rdinit=/init lapic irqpoll no_timer_check nokaslr panic=5 reboot=k boxee_test=1 memmap=1M$0x05000000 ramoops.mem_address=0x05000000 ramoops.mem_size=0x100000 ramoops.console_size=0x40000 ramoops.record_size=0x20000 ramoops.dump_oops=1' > "$KJ/cmdline"
+        echo 'rdinit=/init lapic irqpoll no_timer_check nokaslr panic=5 reboot=k boxee_test=1 memmap=1M$0x05000000 ramoops.mem_address=0x05000000 ramoops.mem_size=0x80000 ramoops.console_size=0x40000 ramoops.record_size=0x20000 ramoops.dump_oops=1' > "$KJ/cmdline"
         exec sh "$KJ/kjump_boot.sh"
         ;;
 
@@ -69,34 +69,46 @@ case "$MODE" in
         echo "[install] === INSTALL MODE (standalone /data/alpine, replaces Boxee+Hacks) ==="
         fetch_bundle "$ALPINE_DIR"
         wget -q -O "$ALPINE_DIR/autoboot.sh" "$BASE_URL/autoboot.sh"
+        wget -q -O "$ALPINE_DIR/to-alpine"   "$BASE_URL/to-alpine" 2>/dev/null || true
         chmod +x "$ALPINE_DIR/autoboot.sh" "$ALPINE_DIR/kjump_boot.sh"
+        [ -f "$ALPINE_DIR/to-alpine" ] && chmod +x "$ALPINE_DIR/to-alpine"
 
-        # Back up original hostname once
-        mkdir -p /data/etc
-        if [ -f "$HOSTNAME_FILE" ] && [ ! -f "$ALPINE_DIR/hostname.bak" ]; then
-            cp -f "$HOSTNAME_FILE" "$ALPINE_DIR/hostname.bak"
+        if [ -d /data/hack/init.d ]; then
+            cat > /data/hack/init.d/99alpine.sh << 'EOF'
+#!/bin/sh
+if [ -f /data/alpine/autoboot.sh ]; then
+    sh /data/alpine/autoboot.sh >/tmp/autoboot.log 2>&1 &
+fi
+EOF
+            chmod +x /data/hack/init.d/99alpine.sh
+            if [ -d /data/hack/bin ] && [ -f "$ALPINE_DIR/to-alpine" ]; then
+                ln -sf "$ALPINE_DIR/to-alpine" /data/hack/bin/to-alpine
+            fi
+        else
+            # Back up original hostname once
+            mkdir -p /data/etc
+            if [ -f "$HOSTNAME_FILE" ] && [ ! -f "$ALPINE_DIR/hostname.bak" ]; then
+                cp -f "$HOSTNAME_FILE" "$ALPINE_DIR/hostname.bak"
+            fi
+            printf 'boxeebox;sh %s/autoboot.sh &\n' "$ALPINE_DIR" > "$HOSTNAME_FILE"
         fi
-
-        # Clean standalone hook (replaces any old Boxee+Hacks hook in /data/etc/hostname)
-        printf 'boxeebox;sh %s/autoboot.sh &\n' "$ALPINE_DIR" > "$HOSTNAME_FILE"
         rm -f "$ALPINE_DIR/DISABLE"
         sync
-        echo "[install] Installed standalone autoboot hook in $HOSTNAME_FILE"
-        echo "[install] Escape hatch: create /data/alpine/DISABLE or put STOCK_BOOT on USB/SD."
+        echo "[install] Installed standalone Alpine autoboot."
+        echo "[install] Switch back anytime from Alpine via: to-stock (persistent) or to-stock --once."
         echo "[install] Launching diskless Alpine now..."
         exec sh "$ALPINE_DIR/autoboot.sh"
         ;;
 
     uninstall)
         echo "[install] === UNINSTALL MODE ==="
+        rm -f /data/hack/init.d/99alpine.sh /data/hack/bin/to-alpine
         if [ -f "$ALPINE_DIR/hostname.bak" ]; then
             cp -f "$ALPINE_DIR/hostname.bak" "$HOSTNAME_FILE"
-        else
-            echo "boxeebox" > "$HOSTNAME_FILE"
         fi
         rm -rf "$ALPINE_DIR"
         sync
-        echo "[install] Restored stock $HOSTNAME_FILE and removed $ALPINE_DIR."
+        echo "[install] Removed Alpine autoboot hooks and $ALPINE_DIR."
         ;;
 
     *)

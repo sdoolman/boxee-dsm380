@@ -360,36 +360,8 @@ esac
 EOF
 chmod +x "$WORK/rootfs/usr/share/udhcpc/default.script"
 
-# Front Boxee LED controller via PIC microcontroller on /dev/ttyS1 (9600 8N1)
-mkdir -p "$WORK/rootfs/usr/bin"
-cat > "$WORK/rootfs/usr/bin/boxee-led" << 'EOF'
-#!/bin/sh
-# Usage: boxee-led green|yellow|red|off
-DEV=/dev/ttyS1
-[ -c "$DEV" ] || exit 0
-stty -F "$DEV" 9600 -brkint -icrnl -imaxbel -opost -onlcr -isig -icanon -iexten -echo 2>/dev/null || true
-case "${{1:-green}}" in
-    green)
-        printf '\252\00650010051' > "$DEV" 2>/dev/null || true
-        usleep 80000 2>/dev/null || true
-        printf '\252\006500264B6' > "$DEV" 2>/dev/null || true
-        ;;
-    yellow|amber)
-        printf '\252\006500364B7' > "$DEV" 2>/dev/null || true
-        ;;
-    red)
-        printf '\252\00650020052' > "$DEV" 2>/dev/null || true
-        usleep 80000 2>/dev/null || true
-        printf '\252\006500164B5' > "$DEV" 2>/dev/null || true
-        ;;
-    off)
-        printf '\252\00650030053' > "$DEV" 2>/dev/null || true
-        ;;
-esac
-EOF
-chmod +x "$WORK/rootfs/usr/bin/boxee-led"
-
 # Minimal browser HTTP control panel on port 2324 (served via busybox nc -ll -p 2324 -e)
+mkdir -p "$WORK/rootfs/usr/bin"
 cat > "$WORK/rootfs/usr/bin/boxee-httpd" << 'EOF'
 #!/bin/sh
 read -r METHOD REQPATH PROTO || exit 0
@@ -413,11 +385,11 @@ case "$METHOD $REQPATH" in
         send_resp "text/plain; charset=utf-8" "$(printf 'os=alpine\nkernel=%s\nuptime=%s\n' "$(uname -r)" "$UP")"
         ;;
     "POST /stock-once")
-        send_resp "text/html; charset=utf-8" '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content="50;url=/"><title>Boxee Switch</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:48px auto;padding:0 16px;text-align:center}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#ca8a04;color:#111;font-weight:700}}.spin{{width:44px;height:44px;margin:24px auto;border:4px solid #2c2c2e;border-top-color:#eab308;border-radius:50%;animation:r 1s linear infinite}}@keyframes r{{to{{transform:rotate(360deg)}}}}</style></head><body><span class=badge>SWITCHING</span><div class=spin></div><h2>Booting Stock Boxee OS (One-Shot)...</h2><p style="color:#a1a1aa">LED is yellow during transition. Waiting for Stock OS to come online...</p><script>setTimeout(function p(){{fetch("/status").then(r=>r.text()).then(t=>{{if(t.indexOf("os=stock")>=0)location.href="/";else setTimeout(p,2000)}}).catch(()=>setTimeout(p,2000))}},12000);</script></body></html>'
+        send_resp "text/html; charset=utf-8" '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content="50;url=/"><title>Boxee Switch</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:48px auto;padding:0 16px;text-align:center}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#ca8a04;color:#111;font-weight:700}}.spin{{width:44px;height:44px;margin:24px auto;border:4px solid #2c2c2e;border-top-color:#eab308;border-radius:50%;animation:r 1s linear infinite}}@keyframes r{{to{{transform:rotate(360deg)}}}}</style></head><body><span class=badge>SWITCHING</span><div class=spin></div><h2>Booting Stock Boxee OS (One-Shot)...</h2><p style="color:#a1a1aa">Waiting for Stock OS to come online...</p><script>setTimeout(function p(){{fetch("/status").then(r=>r.text()).then(t=>{{if(t.indexOf("os=stock")>=0)location.href="/";else setTimeout(p,2000)}}).catch(()=>setTimeout(p,2000))}},12000);</script></body></html>'
         nohup sh -c 'sleep 1; /usr/bin/to-stock --once' </dev/null >/dev/null 2>&1 &
         ;;
     "POST /stock")
-        send_resp "text/html; charset=utf-8" '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content="50;url=/"><title>Boxee Switch</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:48px auto;padding:0 16px;text-align:center}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#ca8a04;color:#111;font-weight:700}}.spin{{width:44px;height:44px;margin:24px auto;border:4px solid #2c2c2e;border-top-color:#eab308;border-radius:50%;animation:r 1s linear infinite}}@keyframes r{{to{{transform:rotate(360deg)}}}}</style></head><body><span class=badge>SWITCHING</span><div class=spin></div><h2>Booting Stock Boxee OS (Persistent)...</h2><p style="color:#a1a1aa">LED is yellow during transition. Waiting for Stock OS to come online...</p><script>setTimeout(function p(){{fetch("/status").then(r=>r.text()).then(t=>{{if(t.indexOf("os=stock")>=0)location.href="/";else setTimeout(p,2000)}}).catch(()=>setTimeout(p,2000))}},12000);</script></body></html>'
+        send_resp "text/html; charset=utf-8" '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content="50;url=/"><title>Boxee Switch</title><style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:48px auto;padding:0 16px;text-align:center}}.badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:#ca8a04;color:#111;font-weight:700}}.spin{{width:44px;height:44px;margin:24px auto;border:4px solid #2c2c2e;border-top-color:#eab308;border-radius:50%;animation:r 1s linear infinite}}@keyframes r{{to{{transform:rotate(360deg)}}}}</style></head><body><span class=badge>SWITCHING</span><div class=spin></div><h2>Booting Stock Boxee OS (Persistent)...</h2><p style="color:#a1a1aa">Waiting for Stock OS to come online...</p><script>setTimeout(function p(){{fetch("/status").then(r=>r.text()).then(t=>{{if(t.indexOf("os=stock")>=0)location.href="/";else setTimeout(p,2000)}}).catch(()=>setTimeout(p,2000))}},12000);</script></body></html>'
         nohup sh -c 'sleep 1; /usr/bin/to-stock' </dev/null >/dev/null 2>&1 &
         ;;
     *)
@@ -496,7 +468,6 @@ else
 fi
 
 if [ "$DO_REBOOT" -eq 1 ]; then
-    /usr/bin/boxee-led yellow 2>/dev/null || true
     # Wake any runtime-suspended PCI devices before warm reboot so stock 2.6.28
     # brings up eth1 (Wi-Fi) and eth0 cleanly.
     for pm in /sys/bus/pci/devices/*/power/control; do
@@ -696,9 +667,6 @@ if [ -x /usr/bin/boxee-httpd ]; then
     nc -ll -p 2324 -e /usr/bin/boxee-httpd >/dev/null 2>&1 &
     echo "[alpine] HTTP control panel listening on port 2324"
 fi
-
-# Signal healthy Alpine ready state via green front LED
-/usr/bin/boxee-led green 2>/dev/null || true
 
 echo "ALPINE_DISKLESS_READY"
 while true; do

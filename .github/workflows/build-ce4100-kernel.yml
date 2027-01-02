@@ -35,7 +35,7 @@ jobs:
 
       - name: Cache Linux 6.12 LTS source tarball
         id: cache-linux
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         env:
           KVER: ${{ github.event.inputs.kernel_version || '6.12.34' }}
         with:
@@ -43,7 +43,7 @@ jobs:
           key: linux-src-${{ env.KVER }}
 
       - name: Cache ccache objects
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         env:
           KVER: ${{ github.event.inputs.kernel_version || '6.12.34' }}
         with:
